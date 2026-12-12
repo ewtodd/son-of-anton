@@ -36,8 +36,6 @@ func python(t *testing.T) {
 		t.Skip("no Python 3 for execute_code")
 	}
 	t.Setenv("SON_OF_ANTON_PYTHON", py)
-	t.Setenv("VIRTUAL_ENV", "")
-	t.Setenv("CONDA_PREFIX", "")
 }
 
 func code(id, src string) fakellm.ToolCall {

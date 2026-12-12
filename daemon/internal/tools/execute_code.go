@@ -169,24 +169,12 @@ func jsonTypeName(raw json.RawMessage) string {
 	return "int"
 }
 
-// findPython picks the interpreter: the active virtualenv's, the conda
-// env's, $SON_OF_ANTON_PYTHON (the Nix wrapper sets it), then python3 on
-// PATH. "" when none exists.
+// findPython picks the interpreter: $SON_OF_ANTON_PYTHON (the Nix wrapper
+// sets it), then python3 on PATH. "" when none exists.
 func findPython() string {
 	usable := func(p string) bool {
 		fi, err := os.Stat(p)
 		return err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0
-	}
-	for _, v := range []string{"VIRTUAL_ENV", "CONDA_PREFIX"} {
-		root := strings.TrimSpace(os.Getenv(v))
-		if root == "" {
-			continue
-		}
-		for _, exe := range []string{"python", "python3"} {
-			if p := filepath.Join(root, "bin", exe); usable(p) {
-				return p
-			}
-		}
 	}
 	if p := strings.TrimSpace(os.Getenv("SON_OF_ANTON_PYTHON")); p != "" && usable(p) {
 		return p
@@ -201,7 +189,7 @@ func findPython() string {
 // ones it may.
 var (
 	secretSubstrings = []string{"KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "PASSWD", "AUTH", "DSN", "WEBHOOK", "CREDS", "BEARER", "APIKEY"}
-	safePrefixes     = []string{"PATH", "HOME", "USER", "LANG", "LC_", "TERM", "TMPDIR", "TMP", "TEMP", "SHELL", "LOGNAME", "XDG_", "PYTHONPATH", "VIRTUAL_ENV", "CONDA"}
+	safePrefixes     = []string{"PATH", "HOME", "USER", "LANG", "LC_", "TERM", "TMPDIR", "TMP", "TEMP", "SHELL", "LOGNAME", "XDG_", "PYTHONPATH"}
 )
 
 // scrubEnv is the environment of a script: the inherited variables that name

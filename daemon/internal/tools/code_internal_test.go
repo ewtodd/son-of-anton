@@ -20,19 +20,19 @@ func TestScrubEnvDropsSecretsAndKeepsSafeNames(t *testing.T) {
 	got := scrubEnv([]string{
 		"PATH=/bin", "HOME=/h", "LC_ALL=C", "MY_API_KEY=k", "GITHUB_TOKEN=t", "AUTHOR=a",
 		"SON_OF_ANTON_HOME=/soa", "SON_OF_ANTON_PYTHON=/py", "RANDOM_THING=x", "VIRTUAL_ENV=/v",
-		"PYTHONPATH=/old",
+		"CONDA_PREFIX=/c", "PYTHONPATH=/old",
 	}, "/stage", "/stage/rpc.sock", "tok")
 	env := map[string]string{}
 	for _, kv := range got {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	for _, k := range []string{"MY_API_KEY", "GITHUB_TOKEN", "AUTHOR", "SON_OF_ANTON_PYTHON", "RANDOM_THING"} {
+	for _, k := range []string{"MY_API_KEY", "GITHUB_TOKEN", "AUTHOR", "SON_OF_ANTON_PYTHON", "RANDOM_THING", "VIRTUAL_ENV", "CONDA_PREFIX"} {
 		if _, ok := env[k]; ok {
 			t.Errorf("%s reached the script", k)
 		}
 	}
-	for _, k := range []string{"PATH", "HOME", "LC_ALL", "SON_OF_ANTON_HOME", "VIRTUAL_ENV"} {
+	for _, k := range []string{"PATH", "HOME", "LC_ALL", "SON_OF_ANTON_HOME"} {
 		if _, ok := env[k]; !ok {
 			t.Errorf("%s was dropped", k)
 		}
