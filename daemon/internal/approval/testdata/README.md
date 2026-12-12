@@ -47,5 +47,10 @@ through, every operand of `rm`, path forms, quoted separators, project config
 edits, extra spellings of the force options) and the near-misses that must stay
 safe.
 
+The network-request rule flipped 16 more rows to `"stricter: ..."`: the owner
+decided every network request asks for approval, not only fetched content
+piped into a shell, so bare curl and wget commands (command substitutions
+included) are dangerous where the recording said safe.
+
 Add rows by hand. A row that should differ from what the detector gives needs
 `"intentional"` and a reason.

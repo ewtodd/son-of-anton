@@ -265,6 +265,7 @@ func checkSoft(sc *scan, h *hits) {
 	checkProcesses(sc, h)
 	checkContainers(sc, h)
 	checkSudo(sc, h)
+	checkNetwork(sc, h)
 	checkRunning(sc, h)
 	checkWrites(sc, h)
 	checkGit(sc, h)
@@ -733,6 +734,18 @@ func checkSudo(sc *scan, h *hits) {
 var fetchers = map[string]bool{"curl": true, "wget": true}
 
 var decoders = map[string]bool{"base64": true, "base32": true, "base16": true, "xxd": true, "tr": true, "openssl": true}
+
+// checkNetwork flags a fetcher run as a command: the request leaves the
+// machine and the reply is content the model will act on, so it asks like
+// the fetch-and-run cases below do, piped into a shell or not. Only the
+// effective command of a segment counts; curl as an argument is a word.
+func checkNetwork(sc *scan, h *hits) {
+	for _, ch := range sc.commands() {
+		if ch.cmd >= 0 && fetchers[base(sc.toks[ch.cmd].l)] {
+			h.add("network-request")
+		}
+	}
+}
 
 func checkRunning(sc *scan, h *hits) {
 	for i, t := range sc.toks {

@@ -53,6 +53,9 @@ var ruleList = []ruleInfo{
 	{"container-lifecycle", "stop, restart or kill containers", false},
 	{"sudo-escalation", "sudo with an option that reads a password, asks a helper or opens a shell", false},
 
+	// Network.
+	{"network-request", "a network request (curl or wget)", false},
+
 	// Running what was fetched or decoded.
 	{"fetch-and-run", "run remote content in a shell", false},
 	{"decode-and-run", "run decoded content in a shell (possible obfuscation)", false},
