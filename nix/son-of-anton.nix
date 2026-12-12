@@ -18,6 +18,23 @@
   librsvg, # PrepareImage turns SVG into PNG (rsvg-convert)
   bubblewrap,
   ffmpeg,
+  curl,
+  jq,
+  gnutar,
+  gzip,
+  xz,
+  zstd,
+  unzip,
+  diffutils,
+  gawk,
+  patch,
+  file,
+  procps,
+  iproute2,
+  fd,
+  # pkgs.sqlite splits the sqlite3 CLI into its bin output; lib.makeBinPath
+  # picks that output, so the CLI lands on PATH.
+  sqlite,
   # Both commands, unwrapped (packages.nix).
   soa-d,
   # Plain nixpkgs python3 (SON_OF_ANTON_PYTHON): execute_code and cron scripts.
@@ -38,6 +55,28 @@ let
     librsvg # read_file and chat images: rsvg-convert makes SVG readable
     bubblewrap # sandboxes model-authored code
     ffmpeg # agents convert audio and video in the terminal
+    # The everyday toolkit an agent reaches for in the shell: HTTP and JSON
+    # (curl, jq), archives (gnutar, gzip, xz, zstd, unzip), text work
+    # (diffutils, gawk, patch, file), processes and sockets (procps,
+    # iproute2), file search (fd), state databases (sqlite3). The deployed
+    # instances kept re-listing most of these in extraPackages; they are
+    # defaults now so no host has to.
+    curl
+    jq
+    gnutar
+    gzip
+    xz
+    zstd
+    unzip
+    diffutils
+    gawk
+    patch
+    file
+    procps
+    iproute2
+    fd
+    sqlite # the sqlite3 CLI
+    python3 # on PATH for shell one-liners; SON_OF_ANTON_PYTHON already names it
   ]
   ++ extraPackages;
 
