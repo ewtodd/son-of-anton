@@ -15,8 +15,10 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -160,6 +162,7 @@ type Server struct {
 	lsp           *lsp.Service    // nil: LSP is disabled
 	img           *tools.ImageGen // nil: [images] names no model (no generate_image, no /image)
 	chats         *chatHub        // nil: Signal is off
+	webui         *webUI          // nil: [webui] listen is not set
 	served        sync.Map        // session id -> the model that answered its last reply in this run
 	noted         sync.Map        // chat stamp -> the models note last given to that chat in this run
 	polled        statusSeen      // the last relay status each chat got for each agent, in this run
@@ -249,6 +252,9 @@ func New(o Options) (*Server, error) {
 	s.regSignalCron = s.reg.Only("Read", "Write", "Edit", "Glob", "Grep", "TodoWrite", "memory", "session_search", "WebSearch", "WebFetch")
 	s.web = WebConfig(cfg, o.Home)
 	s.chats = s.newChatHub()
+	if strings.TrimSpace(cfg.WebUI.Listen) != "" {
+		s.webui = newWebUI(s)
+	}
 	s.base, s.stop = context.WithCancel(context.Background())
 	return s, nil
 }
@@ -257,6 +263,25 @@ func New(o Options) (*Server, error) {
 // Connections on views (ListenView's listeners) are read-only view
 // connections; an accept error there is retried, never fatal.
 func (s *Server) Serve(ctx context.Context, ln net.Listener, views ...net.Listener) error {
+	var webSrv *http.Server
+	if s.webui != nil {
+		wln, werr := net.Listen("tcp", strings.TrimSpace(s.cfg.WebUI.Listen))
+		if werr != nil {
+			return fmt.Errorf("web view: %w", werr)
+		}
+		webSrv = &http.Server{
+			Handler:           s.webui.handler(),
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
+		log.Printf("web view: listening on %s", wln.Addr())
+		go func() {
+			if err := webSrv.Serve(wln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("web view: %v", err)
+			}
+		}()
+	}
 	s.applyRenames()
 	s.backfill()
 	s.physicsRecover()
@@ -271,6 +296,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, views ...net.Listen
 		_ = ln.Close()
 		for _, v := range views {
 			_ = v.Close()
+		}
+		if webSrv != nil {
+			_ = webSrv.Close()
 		}
 	}
 	stopAccept := context.AfterFunc(ctx, closeAll)
@@ -373,6 +401,9 @@ func (s *Server) shutdown() {
 	}
 	if s.mcp != nil {
 		s.mcp.Close()
+	}
+	if s.webui != nil {
+		s.webui.closeAll()
 	}
 	s.lsp.Close()
 	if s.idx != nil {

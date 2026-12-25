@@ -163,6 +163,15 @@ type Config struct {
 		JinaURL          string   `toml:"jina_url"`
 		AllowPrivateURLs bool     `toml:"allow_private_urls"`
 	} `toml:"web"`
+	// WebUI is the read-only web view: a Signal chat sends /web for a one-use
+	// code, and a browser that signs in with it watches the sessions the chat
+	// may see. Empty Listen leaves it off.
+	WebUI struct {
+		Listen string `toml:"listen"` // host:port; empty: no web view
+		// URL is the public address /web gives with a code; its path scopes
+		// the login cookie when it is not the root.
+		URL string `toml:"url"`
+	} `toml:"webui"`
 	MCPServers map[string]MCPServer `toml:"mcp_servers"`
 	LSP        struct {
 		Enabled     *bool                `toml:"enabled"`

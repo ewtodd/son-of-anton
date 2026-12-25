@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Son of Anton · view</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #1f1f28;
+    --panel: #2a2a37;
+    --panel-2: #32323f;
+    --edge: #363646;
+    --text: #dcd7ba;
+    --muted: #9a988f;
+    --faint: #727169;
+    --accent: #7e9cd8;
+    --green: #98bb6c;
+    --yellow: #e6c384;
+    --red: #e46876;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
+  button, input { font: inherit; color: inherit; }
+  code, pre { font-family: var(--mono); }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+  .pad { padding: 16px; }
+
+  /* login */
+  .login { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .card { width: min(380px, 100%); background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; padding: 28px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+  .card h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .01em; }
+  .card p { margin: 0 0 18px; }
+  .card code { background: var(--panel-2); padding: 1px 6px; border-radius: 5px; }
+  .card input { width: 100%; padding: 11px 12px; margin: 0 0 12px; background: var(--bg); border: 1px solid var(--edge); border-radius: 9px; text-transform: uppercase; letter-spacing: .12em; font-family: var(--mono); outline: none; }
+  .card input:focus { border-color: var(--accent); }
+  .card button { width: 100%; padding: 10px 12px; background: var(--accent); color: #16161d; border: 0; border-radius: 9px; font-weight: 650; cursor: pointer; }
+  .card button:hover { filter: brightness(1.08); }
+  .error { color: var(--red); margin: 12px 0 0 !important; min-height: 1.2em; font-size: 14px; }
+
+  /* shell */
+  header { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--edge); }
+  .brand { font-weight: 650; letter-spacing: .01em; }
+  .badge { font-size: 12px; color: var(--green); border: 1px solid rgba(152,187,108,.35); background: rgba(152,187,108,.08); padding: 2px 8px; border-radius: 999px; }
+  .spacer { flex: 1; }
+  button.ghost { background: transparent; border: 1px solid var(--edge); border-radius: 8px; padding: 5px 10px; color: var(--muted); cursor: pointer; }
+  button.ghost:hover { color: var(--text); border-color: var(--faint); }
+  button.small { font-size: 12px; padding: 3px 8px; }
+
+  main { display: grid; grid-template-columns: 320px 1fr; height: calc(100% - 52px); }
+  #sidebar { background: var(--panel); border-right: 1px solid var(--edge); overflow-y: auto; }
+  .aside-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px 8px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .09em; }
+  .session-item { display: block; width: 100%; text-align: left; padding: 10px 14px; background: transparent; border: 0; border-top: 1px solid rgba(54,54,70,.55); cursor: pointer; }
+  .session-item:hover { background: var(--panel-2); }
+  .session-item.selected { background: var(--panel-2); box-shadow: inset 3px 0 0 var(--accent); }
+  .si-top { display: flex; align-items: center; gap: 8px; }
+  .si-title { flex: 1; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .si-meta { margin-top: 2px; color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state { font-size: 11px; color: var(--faint); border: 1px solid var(--edge); padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+  .state.running { color: var(--green); border-color: rgba(152,187,108,.4); }
+
+  #view { overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  .empty { margin: auto; color: var(--muted); padding: 24px; text-align: center; }
+  #session { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .session-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--edge); background: var(--bg); }
+  .session-head h2 { margin: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session-head .meta { font-size: 12px; color: var(--muted); }
+  .session-head .grow { flex: 1; min-width: 0; }
+  #notices { max-height: 160px; overflow-y: auto; }
+  .notice { padding: 7px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid rgba(54,54,70,.5); background: rgba(42,42,55,.4); }
+  .notice.pending { color: var(--yellow); }
+  .notice.warn { color: var(--red); }
+  #messages { flex: 1; overflow-y: auto; padding: 16px 18px 4px; min-height: 0; }
+  #live { padding: 0 18px 20px; }
+  .msg { max-width: 900px; margin: 0 auto 14px; padding: 10px 14px; border-radius: 11px; border: 1px solid var(--edge); background: rgba(42,42,55,.55); }
+  .msg.user { background: rgba(126,156,216,.07); border-color: rgba(126,156,216,.25); }
+  .msg.assistant { background: rgba(42,42,55,.75); }
+  .msg.streaming { border-color: rgba(126,156,216,.45); }
+  .msg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
+  .msg-role { color: var(--muted); }
+  .tool-name { font-family: var(--mono); text-transform: none; letter-spacing: 0; }
+  .msg-content { white-space: pre-wrap; word-break: break-word; }
+  .msg-content, .msg pre { font-size: 14px; }
+  details { margin: 6px 0; border: 1px solid rgba(54,54,70,.7); border-radius: 8px; background: rgba(31,31,40,.55); }
+  summary { cursor: pointer; padding: 5px 9px; color: var(--muted); font-size: 12px; user-select: none; }
+  details pre { margin: 0; padding: 8px 10px; border-top: 1px solid rgba(54,54,70,.7); overflow-x: auto; white-space: pre-wrap; word-break: break-word; color: var(--text); max-height: 340px; overflow-y: auto; }
+  .activity { max-width: 900px; margin: 0 auto 10px; padding: 7px 14px; color: var(--yellow); font-size: 13px; font-family: var(--mono); }
+  .details-reasoning summary { color: var(--faint); font-style: italic; }
+
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; grid-template-rows: minmax(0, 34%) minmax(0, 1fr); }
+    #sidebar { border-right: 0; border-bottom: 1px solid var(--edge); }
+    header { padding: 0 10px; }
+    .session-head { padding: 10px; }
+    #messages { padding: 12px 10px 0; }
+    #live { padding: 0 10px 14px; }
+  }
+</style>
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="loginForm" class="card" autocomplete="off">
+    <h1>Son of Anton</h1>
+    <p class="muted">Read-only view. Send <code>/web</code> in the Signal chat and type the code it gives you.</p>
+    <input id="code" placeholder="ABCD-EFGH" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false">
+    <button type="submit">View sessions</button>
+    <p id="loginError" class="error"></p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <span class="brand">Son of Anton</span>
+    <span id="instance" class="muted"></span>
+    <span class="badge">read-only view</span>
+    <span class="spacer"></span>
+    <button id="logout" class="ghost small" type="button">Sign out</button>
+  </header>
+  <main>
+    <aside id="sidebar">
+      <div class="aside-head"><span>Agents</span><button id="refresh" class="ghost small" type="button">Refresh</button></div>
+      <div id="sessions"></div>
+    </aside>
+    <section id="view">
+      <div id="empty" class="empty">Choose a session to watch. You see what the Signal chat that made your code can see.</div>
+      <div id="session" class="hidden">
+        <div class="session-head">
+          <button id="back" class="ghost small" type="button">← Sessions</button>
+          <div class="grow">
+            <h2 id="title"></h2>
+            <div id="meta" class="meta"></div>
+          </div>
+          <span id="state" class="state"></span>
+        </div>
+        <div id="notices"></div>
+        <div id="messages"></div>
+        <div id="live"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const state = { instance: '', sessions: [], current: null, poll: null };
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+
+  async function api(path, opts) {
+    const res = await fetch(path, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json' } }, opts || {}));
+    if (res.status === 401) { showLogin(); throw new Error('login required'); }
+    if (!res.ok) {
+      let msg = 'request failed (' + res.status + ')';
+      try { const j = await res.json(); if (j.error) msg = j.error; } catch (_) {}
+      throw new Error(msg);
+    }
+    return res.json();
+  }
+
+  function showLogin() {
+    if (state.current) {
+      if (state.current.es) state.current.es.close();
+      state.current = null;
+    }
+    clearInterval(state.poll);
+    $('app').classList.add('hidden');
+    $('login').classList.remove('hidden');
+    setTimeout(() => $('code').focus(), 0);
+  }
+
+  function showApp() {
+    $('login').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    $('instance').textContent = state.instance ? '· ' + state.instance : '';
+    refreshSessions();
+    clearInterval(state.poll);
+    state.poll = setInterval(() => { if (!document.hidden) refreshSessions(); }, 5000);
+  }
+
+  async function init() {
+    try {
+      const me = await api('api/me');
+      state.instance = me.instance || '';
+      showApp();
+    } catch (_) { /* showLogin was called on 401 */ }
+  }
+
+  $('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('loginError').textContent = '';
+    try {
+      const res = await fetch('api/login', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: $('code').value })
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) { $('loginError').textContent = body.error || 'That code did not work.'; return; }
+      $('code').value = '';
+      const me = await api('api/me');
+      state.instance = me.instance || '';
+      showApp();
+    } catch (_) {
+      $('loginError').textContent = 'Login failed.';
+    }
+  });
+
+  $('logout').addEventListener('click', async () => {
+    try { await fetch('api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) {}
+    showLogin();
+  });
+
+  function shortCwd(cwd) {
+    if (!cwd) return '';
+    return cwd.replace(/^\/home\/[^/]+/, '~').replace(/^\/var\/lib\//, '');
+  }
+
+  async function refreshSessions() {
+    try {
+      const data = await api('api/sessions');
+      state.sessions = data.sessions || [];
+      if (data.instance && !state.instance) { state.instance = data.instance; $('instance').textContent = '· ' + data.instance; }
+      renderSessions();
+    } catch (e) {
+      if (e.message !== 'login required') $('sessions').replaceChildren(el('div', 'muted pad', e.message));
+    }
+  }
+
+  function renderSessions() {
+    const box = $('sessions');
+    const frag = document.createDocumentFragment();
+    if (!state.sessions.length) frag.append(el('div', 'muted pad', 'No sessions yet.'));
+    for (const s of state.sessions) {
+      const item = el('button', 'session-item' + (state.current && state.current.id === s.id ? ' selected' : ''));
+      item.type = 'button';
+      item.addEventListener('click', () => selectSession(s.id));
+      const top = el('div', 'si-top');
+      top.append(el('span', 'si-title', s.title || 'untitled'));
+      top.append(el('span', 'state' + (s.status === 'running' ? ' running' : ''), s.status === 'running' ? 'running' : 'idle'));
+      item.append(top);
+      item.append(el('div', 'si-meta', [shortCwd(s.cwd), s.model].filter(Boolean).join(' · ')));
+      frag.append(item);
+    }
+    box.replaceChildren(frag);
+  }
+
+  function selectSession(id) {
+    if (state.current && state.current.es) state.current.es.close();
+    const info = state.sessions.find((x) => x.id === id) || { id: id };
+    const cur = { id: id, es: null, messages: [], streaming: null, activity: '', queue: [], info: info };
+    state.current = cur;
+    $('empty').classList.add('hidden');
+    $('session').classList.remove('hidden');
+    renderHeader(cur);
+    $('messages').replaceChildren();
+    $('live').replaceChildren();
+    $('notices').replaceChildren();
+    renderSessions();
+    const es = new EventSource('api/sessions/' + encodeURIComponent(id) + '/stream');
+    cur.es = es;
+    wireStream(cur, es);
+  }
+
+  function wireStream(cur, es) {
+    const mine = () => state.current === cur;
+    es.addEventListener('attach', (ev) => {
+      if (!mine()) return;
+      const r = JSON.parse(ev.data);
+      if (r.session) cur.info = Object.assign({}, cur.info, r.session);
+      cur.messages = (r.messages || []).slice().sort((a, b) => a.seq - b.seq);
+      cur.queue = r.queue || [];
+      cur.streaming = null;
+      cur.activity = '';
+      renderHeader(cur);
+      renderMessages(cur);
+      renderLive(cur);
+    });
+    es.addEventListener('message', (ev) => {
+      if (!mine()) return;
+      const p = JSON.parse(ev.data);
+      if (!p.message) return;
+      upsertMessage(cur, p.message);
+      if (p.message.role === 'assistant') { cur.streaming = null; cur.activity = ''; renderLive(cur); }
+    });
+    es.addEventListener('assistant.delta', (ev) => {
+      if (!mine()) return;
+      const p = JSON.parse(ev.data);
+      if (!cur.streaming) cur.streaming = { text: '', reasoning: '' };
+      cur.streaming.text += p.text || '';
+      renderLive(cur);
+    });
+    es.addEventListener('reasoning.delta', (ev) => {
+      if (!mine()) return;
+      const p = JSON.parse(ev.data);
+      if (!cur.streaming) cur.streaming = { text: '', reasoning: '' };
+      cur.streaming.reasoning += p.text || '';
+      renderLive(cur);
+    });
+    es.addEventListener('turn.start', () => {
+      if (!mine()) return;
+      cur.streaming = { text: '', reasoning: '' };
+      cur.activity = '';
+      renderLive(cur);
+    });
+    es.addEventListener('tool.start', (ev) => {
+      if (!mine()) return;
+      const p = JSON.parse(ev.data);
+      cur.activity = 'tool · ' + (p.name || '') + (p.summary ? ' — ' + p.summary : '');
+      renderLive(cur);
+    });
+    es.addEventListener('tool.end', () => {
+      if (!mine()) return;
+      cur.activity = '';
+      renderLive(cur);
+    });
+    es.addEventListener('turn.end', () => {
+      if (!mine()) return;
+      cur.streaming = null;
+      cur.activity = '';
+      renderLive(cur);
+      refreshHistory(cur);
+      refreshSessions();
+    });
+    es.addEventListener('notice', (ev) => {
+      if (!mine()) return;
+      const p = JSON.parse(ev.data);
+      addNotice(cur, p.text || '', (p.level === 'warning' || p.level === 'error') ? 'warn' : '');
+    });
+    es.addEventListener('approval.request', (ev) => {
+      if (!mine()) return;
+      const p = JSON.parse(ev.data);
+      addNotice(cur, 'Waiting for approval: ' + (p.subject || ''), 'pending');
+    });
+    es.addEventListener('approval.resolved', () => { if (mine()) addNotice(cur, 'Approval answered.', ''); });
+    es.addEventListener('question.request', () => { if (mine()) addNotice(cur, 'Waiting for an answer from the user.', 'pending'); });
+    es.addEventListener('question.resolved', () => { if (mine()) addNotice(cur, 'Question answered.', ''); });
+    es.addEventListener('session.updated', (ev) => {
+      if (!mine()) return;
+      const p = JSON.parse(ev.data);
+      if (p.state) {
+        cur.info = Object.assign({}, cur.info, p.state);
+        renderHeader(cur);
+        const listed = state.sessions.find((x) => x.id === cur.id);
+        if (listed) { Object.assign(listed, p.state); renderSessions(); }
+      }
+    });
+    es.addEventListener('queue.updated', (ev) => {
+      if (!mine()) return;
+      const p = JSON.parse(ev.data);
+      cur.queue = p.items || [];
+      renderHeader(cur);
+    });
+    es.onerror = async () => {
+      if (!mine()) return;
+      try {
+        const res = await fetch('api/me', { credentials: 'same-origin' });
+        if (res.status === 401) showLogin();
+      } catch (_) {}
+    };
+  }
+
+  async function refreshHistory(cur) {
+    try {
+      const r = await api('api/sessions/' + encodeURIComponent(cur.id) + '/history');
+      if (state.current !== cur) return;
+      cur.messages = (r.messages || []).slice().sort((a, b) => a.seq - b.seq);
+      renderMessages(cur);
+    } catch (_) {}
+  }
+
+  function upsertMessage(cur, m) {
+    const i = cur.messages.findIndex((x) => x.seq === m.seq);
+    if (i >= 0) cur.messages[i] = m;
+    else {
+      cur.messages.push(m);
+      cur.messages.sort((a, b) => a.seq - b.seq);
+    }
+    renderMessages(cur);
+  }
+
+  function timeLabel(ts) {
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function prettyArgs(args) {
+    if (!args) return '';
+    try { return JSON.stringify(JSON.parse(args), null, 2); } catch (_) { return String(args); }
+  }
+
+  function messageNode(m) {
+    const role = m.role || 'message';
+    if (role === 'system' || role === 'notice') return el('div', 'notice', m.content || '');
+    const article = el('article', 'msg ' + role);
+    const head = el('div', 'msg-head');
+    head.append(el('span', 'msg-role', role === 'assistant' ? 'agent' : role === 'tool' ? 'tool' : role));
+    if (m.tool_name) head.append(el('span', 'tool-name', m.tool_name));
+    if (m.ts) head.append(el('span', 'msg-ts', timeLabel(m.ts)));
+    article.append(head);
+    if (m.reasoning) {
+      const d = el('details', 'reasoning');
+      d.append(el('summary', '', 'thinking'));
+      d.append(el('pre', '', m.reasoning));
+      article.append(d);
+    }
+    if (Array.isArray(m.tool_calls)) {
+      for (const c of m.tool_calls) {
+        const d = el('details', 'toolcall');
+        d.append(el('summary', '', 'tool call · ' + (c.name || '?')));
+        d.append(el('pre', '', prettyArgs(c.arguments)));
+        article.append(d);
+      }
+    }
+    if (m.content) {
+      if (role === 'tool') {
+        const d = el('details', 'toolresult');
+        d.append(el('summary', '', (m.tool_name || 'tool') + ' result'));
+        d.append(el('pre', '', m.content));
+        article.append(d);
+      } else {
+        article.append(el('div', 'msg-content', m.content));
+      }
+    }
+    return article;
+  }
+
+  function renderMessages(cur) {
+    const box = $('messages');
+    const frag = document.createDocumentFragment();
+    for (const m of cur.messages) frag.append(messageNode(m));
+    box.replaceChildren(frag);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderLive(cur) {
+    const box = $('live');
+    const frag = document.createDocumentFragment();
+    if (cur.activity) frag.append(el('div', 'activity', cur.activity));
+    if (cur.streaming && (cur.streaming.text || cur.streaming.reasoning)) {
+      const article = el('article', 'msg assistant streaming');
+      const head = el('div', 'msg-head');
+      head.append(el('span', 'msg-role', 'agent'));
+      article.append(head);
+      if (cur.streaming.reasoning) {
+        const d = el('details', 'reasoning');
+        d.append(el('summary', '', 'thinking'));
+        d.append(el('pre', '', cur.streaming.reasoning));
+        article.append(d);
+      }
+      if (cur.streaming.text) article.append(el('div', 'msg-content', cur.streaming.text));
+      frag.append(article);
+    }
+    box.replaceChildren(frag);
+    const msgs = $('messages');
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+
+  function renderHeader(cur) {
+    const s = cur.info || {};
+    $('title').textContent = s.title || 'untitled';
+    const parts = [];
+    if (s.cwd) parts.push(s.cwd);
+    if (s.model) parts.push(s.model + (s.served_model && s.served_model !== s.model ? ' (served: ' + s.served_model + ')' : ''));
+    if (cur.queue && cur.queue.length) parts.push(cur.queue.length + ' queued');
+    $('meta').textContent = parts.join(' · ');
+    const running = s.status === 'running';
+    $('state').textContent = running ? 'running' : 'idle';
+    $('state').className = 'state' + (running ? ' running' : '');
+  }
+
+  function addNotice(cur, text, cls) {
+    if (!text) return;
+    $('notices').append(el('div', 'notice ' + (cls || ''), text));
+    $('notices').scrollTop = $('notices').scrollHeight;
+  }
+
+  $('refresh').addEventListener('click', refreshSessions);
+  $('back').addEventListener('click', () => {
+    if (state.current && state.current.es) state.current.es.close();
+    state.current = null;
+    $('session').classList.add('hidden');
+    $('empty').classList.remove('hidden');
+    renderSessions();
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>

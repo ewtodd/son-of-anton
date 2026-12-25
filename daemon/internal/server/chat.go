@@ -39,7 +39,7 @@ const (
 	typingEvery  = 5 * time.Second
 	quoteMax     = 500
 	queuedAck    = "Got it. This will be handled after the current task is done."
-	commandsHelp = "/new, /stop, /status, /model, /sendnow, /sendall, /approve, /deny, /image, /fiona, /agents"
+	commandsHelp = "/new, /stop, /status, /model, /sendnow, /sendall, /approve, /deny, /image, /fiona, /agents, /web"
 	imageUsage   = "Use /image [WIDTHxHEIGHT] and what to draw, such as /image 1536x1024 a lighthouse at dusk; " +
 		"send pictures with it to change them, saying what to change. It goes to the image model as you typed it; " +
 		"no chat model reads it."
@@ -1326,6 +1326,8 @@ func (h *chatHub) command(cs *chatState, name, args string, ts int64) {
 		cs.say("Fiona here.")
 	case "agents":
 		h.agentsCommand(cs, args)
+	case "web":
+		h.webCommand(cs)
 	case "stop":
 		if agents {
 			h.agentStop(cs)

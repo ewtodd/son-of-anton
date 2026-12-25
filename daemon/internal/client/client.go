@@ -99,6 +99,10 @@ func DialSocket(path, name string) (*Client, error) {
 	return handshake(conn, name)
 }
 
+// NewConn wraps an open connection (an in-process net.Pipe, for the daemon's
+// web view) as a Client and says hello as name.
+func NewConn(conn net.Conn, name string) (*Client, error) { return handshake(conn, name) }
+
 func handshake(conn net.Conn, name string) (*Client, error) {
 	c := &Client{
 		conn:    conn,

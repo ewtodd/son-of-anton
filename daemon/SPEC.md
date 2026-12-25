@@ -134,6 +134,21 @@ The daemon is the only writer of `state.db`. Clients never open it.
   and `physics.watch`, and anything else, a method added later included, is
   refused with -32014. A viewer is never a driver, so it changes nothing about
   the session it watches; the wall holds as on the owner socket.
+- **The web view** (read-only, 2026-12-24). With `[webui] listen = "host:port"`
+  (and `url`, the public base) the daemon serves a small read-only page and
+  JSON/SSE API on that TCP address. A Signal chat sends `/web` and receives a
+  one-use 8-character code valid for 10 minutes; `POST /api/login` with the
+  code sets an HttpOnly SameSite=Lax cookie (Secure behind https, Path from
+  `url`'s path) good for 12 hours. Each signed-in browser holds its own
+  synthetic view connection behind an in-process pipe, so `viewGate` is the
+  only method allowlist the web layer can reach. On a single-user instance it
+  lists and shows every common interactive session; on a shared one only the
+  sessions owned by the chat stamp the code came from (and their subagents).
+  Endpoints are `GET /api/sessions`, `GET /api/sessions/{id}/history`, `GET
+  /api/sessions/{id}/stream` (SSE: one `attach` event with the attach reply,
+  then the session's live events) and `POST /api/logout`; nothing writes to a
+  session. The page is one embedded HTML file, dark, with no external assets
+  and model output rendered as text only.
 - Handshake: `hello {protocol: 1, client: "tui"|"cli"}` → daemon version,
   instance name, capabilities.
 - Requests (initial set): `session.list`, `session.create`, `session.attach
@@ -488,8 +503,9 @@ matches) and starts the same cooldown.
   request is prefilled on the model that last answered it, if that model
   declares `prefill_only` (`phases/15-read-unmentioned.md`). Control
   messages (`/stop`, `/new`, `/sendnow`, `/sendall`, `/status`, `/approve`,
-  `/deny`, `/image`, `/fiona`, `/agents`) bypass the queue. `/fiona` and
-  `/agents` switch the chat between fiona and its bound agent (see below).
+  `/deny`, `/image`, `/fiona`, `/agents`, `/web`) bypass the queue. `/fiona`
+  and `/agents` switch the chat between fiona and its bound agent (see
+  below). `/web` gives a one-use code for the read-only web view (section 5).
   `/image [WIDTHxHEIGHT] <prompt>` sends the prompt as typed to `[images]`
   and the picture back as an attachment, changing the pictures sent with it
   if any; no model reads it and nothing enters the chat's session

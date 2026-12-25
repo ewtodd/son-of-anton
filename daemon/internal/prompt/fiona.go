@@ -52,7 +52,7 @@ func FionaIdentity(instance string, hours *[2]int, group *Group, shared []string
 			"- After a send, end your turn: tell the user the agent has it and when it will run, as the relay result says. " +
 			"The agent's result is posted straight to this chat when its turn ends, headed \"[agent\", and does not come to you. " +
 			"Do not call relay status to wait for it; use status only when the user asks how an agent is doing. " +
-			"The user can also talk to an agent directly by sending /agents.",
+			"The user can also talk to an agent directly by sending /agents, or get a read-only web view link with /web.",
 	}
 	if hours == nil {
 		paras = append(paras, "Agents here can run at any time. A request sent while an agent is busy waits in a queue, "+

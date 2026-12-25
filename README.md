@@ -125,6 +125,14 @@ goes back to fiona. `/status`, `/model`, `/stop`, `/sendnow` and `/sendall`
 act on the bound agent in agents mode. The mode is kept per chat and survives
 a restart.
 
+`/web` replies with the instance's read-only web view address and a one-use
+code, good for 10 minutes. Signing in with the code (the page asks for it)
+shows the sessions the chat may see, live: on a single-user instance every
+session, on a shared one only that chat's agents and their subagents. The
+page cannot send, approve or answer anything. It is served on `[webui]
+listen` by the daemon itself and shown as `[webui] url`; in the deployed fleet
+`url` is `https://soa.ethanwtodd.com/<instance>/`.
+
 On a single-user instance it works the other way too: fiona can see your
 terminal sessions and continue one from the chat, in place. If a terminal still
 has it open, that terminal closes and prints how to take the session back.
@@ -154,7 +162,7 @@ fiona runs on `gateway.model` (here maitred's `fiona` route: whatever eklow
 serves) and falls back to `model.default` when it is down. Each message tells
 her which model answered the last one. In a chat: `/new`, `/stop`, `/status`,
 `/model [name|default]`, `/sendnow`, `/sendall`, `/approve`, `/deny`, `/fiona`,
-`/agents`. When her
+`/agents`, `/web`. When her
 model is not being served, the chat is told once per outage —
 `<model> is not being served; asking son-of-anton` where she falls back to
 `model.default`, `<model> is not being served; pick another model` where she
