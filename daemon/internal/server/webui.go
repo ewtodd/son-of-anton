@@ -9,6 +9,7 @@ package server
 // reach a session, answer an approval, or ask a question.
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	_ "embed"
@@ -23,6 +24,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
 
 	"github.com/ewtodd/son-of-anton/daemon/internal/client"
 	"github.com/ewtodd/son-of-anton/daemon/internal/store"
@@ -42,6 +46,9 @@ const (
 	webSubBuffer    = 2048
 	webMaxBody      = 4 << 10
 	webKeepAlive    = 20 * time.Second
+	// webMarkdownEvery bounds how often a streaming assistant delta re-renders
+	// its accumulated markdown for the live preview.
+	webMarkdownEvery = 100 * time.Millisecond
 )
 
 // webUI is the daemon's web view state: pending codes and signed-in browsers.
@@ -336,6 +343,69 @@ func (h *chatHub) webCommand(cs *chatState) {
 	cs.say(text + " code " + splitWebCode(code) + " (valid 10 minutes, one use).")
 }
 
+// webMarkdown is the TUI's markdown parser and extensions (internal/tui), with
+// goldmark's safe HTML renderer: raw HTML in model output is omitted and
+// dangerous link targets are dropped.
+var webMarkdown = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.Linkify))
+
+// markdownHTML renders an assistant message's markdown as HTML.
+func markdownHTML(src string) string {
+	if strings.TrimSpace(src) == "" {
+		return ""
+	}
+	var b bytes.Buffer
+	if err := webMarkdown.Convert([]byte(src), &b); err != nil {
+		return ""
+	}
+	return b.String()
+}
+
+// webMessage copies a message object and adds html: the assistant's markdown
+// content rendered the way the TUI renders it. Other roles stay plain text
+// (the TUI draws user text, reasoning and tool output as text).
+func webMessage(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m)+1)
+	for k, v := range m {
+		out[k] = v
+	}
+	if role, _ := out["role"].(string); role == "assistant" {
+		if content, _ := out["content"].(string); strings.TrimSpace(content) != "" {
+			out["html"] = markdownHTML(content)
+		}
+	}
+	return out
+}
+
+// attachForWeb adds the rendered html to every message of an attach reply.
+func attachForWeb(attach map[string]any) map[string]any {
+	if arr, ok := attach["messages"].([]any); ok {
+		for i, item := range arr {
+			if m, ok := item.(map[string]any); ok {
+				arr[i] = webMessage(m)
+			}
+		}
+	}
+	return attach
+}
+
+// eventForWeb adds the rendered html to a message event's message, on a copy
+// of the params so other subscribers of the same event are untouched.
+func eventForWeb(ev client.Event) any {
+	if ev.Kind != "message" {
+		return ev.Params
+	}
+	m, ok := ev.Params["message"].(map[string]any)
+	if !ok {
+		return ev.Params
+	}
+	p := make(map[string]any, len(ev.Params))
+	for k, v := range ev.Params {
+		p[k] = v
+	}
+	p["message"] = webMessage(m)
+	return p
+}
+
 // ---- the HTTP side ----
 
 func (w *webUI) handler() http.Handler {
@@ -501,12 +571,19 @@ func (w *webUI) apiHistory(rw http.ResponseWriter, r *http.Request, ws *webSessi
 			params["limit"] = n
 		}
 	}
-	var res map[string]any
+	var res struct {
+		Messages   []map[string]any `json:"messages"`
+		MoreBefore bool             `json:"more_before"`
+	}
 	if err := ws.c.Call(r.Context(), "session.history", params, &res); err != nil {
 		writeRPCError(rw, err)
 		return
 	}
-	writeJSON(rw, http.StatusOK, res)
+	msgs := make([]map[string]any, len(res.Messages))
+	for i, m := range res.Messages {
+		msgs[i] = webMessage(m)
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"messages": msgs, "more_before": res.MoreBefore})
 }
 
 // apiStream is one SSE stream for one watched session. Subscribing to the
@@ -544,6 +621,7 @@ func (w *webUI) apiStream(rw http.ResponseWriter, r *http.Request, ws *webSessio
 		writeRPCError(rw, err)
 		return
 	}
+	attachForWeb(attach)
 
 	h := rw.Header()
 	h.Set("Content-Type", "text/event-stream; charset=utf-8")
@@ -554,6 +632,8 @@ func (w *webUI) apiStream(rw http.ResponseWriter, r *http.Request, ws *webSessio
 
 	keep := time.NewTicker(webKeepAlive)
 	defer keep.Stop()
+	var mdLive strings.Builder
+	lastMD := time.Time{}
 	for {
 		select {
 		case <-r.Context().Done():
@@ -565,7 +645,27 @@ func (w *webUI) apiStream(rw http.ResponseWriter, r *http.Request, ws *webSessio
 			if ev.Session != id {
 				continue
 			}
-			writeSSE(rw, fl, ev.Kind, ev.Params)
+			writeSSE(rw, fl, ev.Kind, eventForWeb(ev))
+			switch ev.Kind {
+			case "turn.start":
+				mdLive.Reset()
+				lastMD = time.Time{}
+			case "assistant.delta":
+				if text, _ := ev.Params["text"].(string); text != "" {
+					mdLive.WriteString(text)
+					if now := time.Now(); now.Sub(lastMD) >= webMarkdownEvery {
+						lastMD = now
+						writeSSE(rw, fl, "assistant.html", map[string]any{"html": markdownHTML(mdLive.String())})
+					}
+				}
+			case "message":
+				if m, ok := ev.Params["message"].(map[string]any); ok {
+					if role, _ := m["role"].(string); role == "assistant" {
+						mdLive.Reset()
+						lastMD = time.Time{}
+					}
+				}
+			}
 		case <-keep.C:
 			fmt.Fprint(rw, ": keepalive\n\n")
 			fl.Flush()

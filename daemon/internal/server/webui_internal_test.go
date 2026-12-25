@@ -49,3 +49,31 @@ func TestWebCookiePathFollowsThePublicURL(t *testing.T) {
 		}
 	}
 }
+
+func TestWebMessageRendersAssistantMarkdownSafely(t *testing.T) {
+	m := webMessage(map[string]any{
+		"role":    "assistant",
+		"content": "## Title\n\n**bold** and `code`\n\n- one\n- two\n\n<script>alert(1)</script>\n\n[x](javascript:alert(2))",
+	})
+	html, _ := m["html"].(string)
+	for _, want := range []string{"<h2>Title</h2>", "<strong>bold</strong>", "<code>code</code>", "<li>one</li>"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("rendered html lacks %q:\n%s", want, html)
+		}
+	}
+	for _, bad := range []string{"<script>alert(1)</script>", "javascript:alert(2)"} {
+		if strings.Contains(html, bad) {
+			t.Errorf("rendered html carries %q:\n%s", bad, html)
+		}
+	}
+	if m["content"] != "## Title\n\n**bold** and `code`\n\n- one\n- two\n\n<script>alert(1)</script>\n\n[x](javascript:alert(2))" {
+		t.Errorf("content changed: %q", m["content"])
+	}
+	u := webMessage(map[string]any{"role": "user", "content": "**not markdown**"})
+	if _, ok := u["html"]; ok {
+		t.Error("a user message got rendered markdown")
+	}
+	if len(u) != 2 {
+		t.Errorf("user message = %v", u)
+	}
+}

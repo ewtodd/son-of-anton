@@ -109,7 +109,7 @@ func TestWebViewIsOffWithoutConfig(t *testing.T) {
 func TestWebViewCodeLoginAndHistory(t *testing.T) {
 	addr := freeTCPAddr(t)
 	base := "http://" + addr
-	fake := fakellm.New(t, fakellm.Turn{Content: "web answer"})
+	fake := fakellm.New(t, fakellm.Turn{Content: "**web answer**"})
 	r := newChatRig(t, fake, singleUser+webExtra(addr, "http://example.test/"))
 	waitHTTPUp(t, base)
 
@@ -177,8 +177,18 @@ func TestWebViewCodeLoginAndHistory(t *testing.T) {
 		texts = append(texts, str(m, "content"))
 	}
 	joined := strings.Join(texts, "\n")
-	if !strings.Contains(joined, "web question") || !strings.Contains(joined, "web answer") {
+	if !strings.Contains(joined, "web question") || !strings.Contains(joined, "**web answer**") {
 		t.Fatalf("history = %q", joined)
+	}
+	// The assistant's markdown comes rendered the way the TUI renders it.
+	var rendered bool
+	for _, m := range hist.Messages {
+		if str(m, "role") == "assistant" && strings.Contains(str(m, "html"), "<strong>web answer</strong>") {
+			rendered = true
+		}
+	}
+	if !rendered {
+		t.Fatalf("history carries no rendered assistant markdown: %v", hist.Messages)
 	}
 	// A session that does not exist is a 404, not a daemon error.
 	if st := webGetJSON(t, hc, base+"/api/sessions/nope/history", nil); st != http.StatusNotFound {
@@ -193,7 +203,7 @@ func TestWebViewStreamsLiveEvents(t *testing.T) {
 	base := "http://" + addr
 	fake := fakellm.New(t,
 		fakellm.Turn{Content: "first answer"},
-		fakellm.Turn{Content: "second answer"},
+		fakellm.Turn{Content: "**second answer**"},
 	)
 	r := newChatRig(t, fake, singleUser+webExtra(addr, base+"/"))
 	waitHTTPUp(t, base)
@@ -261,6 +271,7 @@ func TestWebViewStreamsLiveEvents(t *testing.T) {
 
 	c.send(id, "second question")
 	c.turn()
+	sawLiveHTML := false
 	deadline := time.After(waitFor)
 	for {
 		select {
@@ -268,7 +279,24 @@ func TestWebViewStreamsLiveEvents(t *testing.T) {
 			if !ok {
 				t.Fatal("the event stream closed before the second answer")
 			}
+			if ev[0] == "assistant.html" {
+				var p map[string]any
+				if json.Unmarshal([]byte(ev[1]), &p) == nil && strings.Contains(str(p, "html"), "<strong>second answer</strong>") {
+					sawLiveHTML = true
+				}
+			}
 			if ev[0] == "message" && strings.Contains(ev[1], "second answer") {
+				var p map[string]any
+				if err := json.Unmarshal([]byte(ev[1]), &p); err != nil {
+					t.Fatal(err)
+				}
+				m, _ := p["message"].(map[string]any)
+				if !strings.Contains(str(m, "html"), "<strong>second answer</strong>") {
+					t.Fatalf("the live message carries no rendered html: %q", ev[1])
+				}
+				if !sawLiveHTML {
+					t.Fatal("no rendered live markdown arrived before the committed message")
+				}
 				cancel()
 				return
 			}

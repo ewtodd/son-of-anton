@@ -147,8 +147,10 @@ The daemon is the only writer of `state.db`. Clients never open it.
   Endpoints are `GET /api/sessions`, `GET /api/sessions/{id}/history`, `GET
   /api/sessions/{id}/stream` (SSE: one `attach` event with the attach reply,
   then the session's live events) and `POST /api/logout`; nothing writes to a
-  session. The page is one embedded HTML file, dark, with no external assets
-  and model output rendered as text only.
+  session. The page is one embedded HTML file, dark, with no external assets;
+  an assistant's markdown is rendered server-side with the TUI's parser
+  (goldmark tables, strikethrough and linkify; raw HTML omitted) and the
+  other roles stay plain text.
 - Handshake: `hello {protocol: 1, client: "tui"|"cli"}` → daemon version,
   instance name, capabilities.
 - Requests (initial set): `session.list`, `session.create`, `session.attach
