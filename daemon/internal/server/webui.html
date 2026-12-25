@@ -76,8 +76,7 @@
   .notice { padding: 7px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid rgba(54,54,70,.5); background: rgba(42,42,55,.4); font-family: var(--mono); }
   .notice.pending { color: var(--yellow); }
   .notice.warn { color: var(--red); }
-  #messages { flex: 1; overflow-y: auto; padding: 18px 20px 4px; min-height: 0; }
-  #live { padding: 0 20px 24px; }
+  #feed { flex: 1; overflow-y: auto; min-height: 0; padding: 18px 20px 24px; }
 
   /* the feed: close to the TUI's plain feed, with a monospace body */
   .msg { max-width: 900px; margin: 0 auto 18px; font-family: var(--mono); font-size: 14px; line-height: 1.5; }
@@ -129,8 +128,7 @@
     #sidebar { border-right: 0; border-bottom: 1px solid var(--edge); }
     header { padding: 0 10px; }
     .session-head { padding: 10px; }
-    #messages { padding: 12px 12px 0; }
-    #live { padding: 0 12px 14px; }
+    #feed { padding: 12px 12px 18px; }
   }
 </style>
 </head>
@@ -170,8 +168,10 @@
           <span id="state" class="state"></span>
         </div>
         <div id="notices"></div>
-        <div id="messages"></div>
-        <div id="live"></div>
+        <div id="feed">
+          <div id="messages"></div>
+          <div id="live"></div>
+        </div>
       </div>
     </section>
   </main>
@@ -291,7 +291,7 @@
   function selectSession(id) {
     if (state.current && state.current.es) state.current.es.close();
     const info = state.sessions.find((x) => x.id === id) || { id: id };
-    const cur = { id: id, es: null, messages: [], streaming: null, activity: '', queue: [], info: info };
+    const cur = { id: id, es: null, messages: [], streaming: null, activity: '', queue: [], info: info, follow: true, attached: false };
     state.current = cur;
     $('empty').classList.add('hidden');
     $('session').classList.remove('hidden');
@@ -299,6 +299,7 @@
     $('messages').replaceChildren();
     $('live').replaceChildren();
     $('notices').replaceChildren();
+    $('feed').scrollTop = 0;
     renderSessions();
     const es = new EventSource('api/sessions/' + encodeURIComponent(id) + '/stream');
     cur.es = es;
@@ -315,6 +316,7 @@
       cur.queue = r.queue || [];
       cur.streaming = null;
       cur.activity = '';
+      if (!cur.attached) { cur.attached = true; cur.follow = true; }
       renderHeader(cur);
       renderMessages(cur);
       renderLive(cur);
@@ -497,15 +499,30 @@
     return article;
   }
 
+  // followFeed keeps the transcript at the bottom while cur.follow is on, as
+  // the TUI follows a running turn; scrolling away turns follow off, and
+  // returning to the bottom turns it back on.
+  function followFeed(wasFollow, top) {
+    const feed = $('feed');
+    if (wasFollow) feed.scrollTop = feed.scrollHeight;
+    else feed.scrollTop = top;
+  }
+
   function renderMessages(cur) {
+    const feed = $('feed');
+    const wasFollow = cur.follow;
+    const top = feed.scrollTop;
     const box = $('messages');
     const frag = document.createDocumentFragment();
     for (const m of cur.messages) frag.append(messageNode(m));
     box.replaceChildren(frag);
-    box.scrollTop = box.scrollHeight;
+    followFeed(wasFollow, top);
   }
 
   function renderLive(cur) {
+    const feed = $('feed');
+    const wasFollow = cur.follow;
+    const top = feed.scrollTop;
     const box = $('live');
     const frag = document.createDocumentFragment();
     if (cur.activity) frag.append(el('div', 'activity', cur.activity));
@@ -516,6 +533,10 @@
       article.append(head);
       if (cur.streaming.reasoning) {
         const d = el('details', 'reasoning');
+        // Like the TUI: the live reasoning block is open while reasoning
+        // streams, and folds when the answer (or a tool) starts; stored
+        // messages stay folded until opened.
+        d.open = !cur.streaming.text && !cur.streaming.html;
         d.append(el('summary', '', 'reasoning · ' + lineCount(cur.streaming.reasoning)));
         d.append(el('pre', '', cur.streaming.reasoning));
         article.append(d);
@@ -531,8 +552,7 @@
       frag.append(article);
     }
     box.replaceChildren(frag);
-    const msgs = $('messages');
-    msgs.scrollTop = msgs.scrollHeight;
+    followFeed(wasFollow, top);
   }
 
   function renderHeader(cur) {
@@ -553,6 +573,13 @@
     $('notices').append(el('div', 'notice ' + (cls || ''), text));
     $('notices').scrollTop = $('notices').scrollHeight;
   }
+
+  $('feed').addEventListener('scroll', () => {
+    const cur = state.current;
+    if (!cur) return;
+    const feed = $('feed');
+    cur.follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
+  });
 
   $('refresh').addEventListener('click', refreshSessions);
   $('back').addEventListener('click', () => {
