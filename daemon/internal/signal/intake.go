@@ -38,9 +38,10 @@ type Inbound struct {
 	Timestamp                                        int64
 	Attachments                                      []Attachment
 	Quote                                            *Quote
-	// Unmentioned is a group message that does not mention the account, kept
-	// because the chat reads such messages (Config.ReadUnmentioned): it is
-	// read, never answered, and never a command.
+	// Unmentioned is a group message that does not mention the account under
+	// RequireMention. The chat hub decides what it means: in fiona mode it is
+	// read (Config.ReadUnmentioned) or dropped, never answered or a command;
+	// in agents mode the mention is not required and it is a normal message.
 	Unmentioned bool
 }
 
@@ -262,9 +263,6 @@ func (in *Intake) Accept(raw []byte) (Inbound, bool) {
 		mentioned := account != "" && strings.Contains(text, "@"+account)
 		for _, m := range data.Mentions {
 			mentioned = mentioned || (account != "" && m.Number == account) || (own != "" && m.UUID == own)
-		}
-		if !mentioned && !in.cfg.ReadUnmentioned {
-			return Inbound{}, false
 		}
 		unmentioned = !mentioned
 	}

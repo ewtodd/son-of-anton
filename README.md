@@ -123,7 +123,13 @@ bound to it; `/agents list` shows the agents it can drive, `/agents use
 and `/agents status`, `/agents stop` and `/agents detach` manage it. `/fiona`
 goes back to fiona. `/status`, `/model`, `/stop`, `/sendnow` and `/sendall`
 act on the bound agent in agents mode. The mode is kept per chat and survives
-a restart.
+a restart. In agents mode no @mention is needed: plain messages go to the
+agent even in a group with `require_mention = true`. `/chat <message>` sends
+one message to fiona through the regular chat path without leaving agents
+mode; it follows the mention rule, so a tagged `/chat` (or any `/chat` where
+mention is not required) is answered by fiona, while an untagged one in a
+`require_mention` group is not answered and, with `read_unmentioned`, is
+recorded in her history for later context.
 
 `/web` replies with the instance's read-only web view address and a one-use
 code, good for 10 minutes. Signing in with the code (the page asks for it)
@@ -162,7 +168,7 @@ fiona runs on `gateway.model` (here maitred's `fiona` route: whatever eklow
 serves) and falls back to `model.default` when it is down. Each message tells
 her which model answered the last one. In a chat: `/new`, `/stop`, `/status`,
 `/model [name|default]`, `/sendnow`, `/sendall`, `/approve`, `/deny`, `/fiona`,
-`/agents`, `/web`. When her
+`/agents`, `/chat`, `/web`. When her
 model is not being served, the chat is told once per outage —
 `<model> is not being served; asking son-of-anton` where she falls back to
 `model.default`, `<model> is not being served; pick another model` where she

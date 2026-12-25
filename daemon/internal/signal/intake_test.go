@@ -196,8 +196,10 @@ func TestRequireMention(t *testing.T) {
 	c := cfg()
 	c.RequireMention = true
 	in := signal.NewIntake(c)
-	if _, ok := accept(t, in, signalfake.GroupMessage(member, group, "chatter", 1)); ok {
-		t.Fatal("no mention, no message")
+	// An unmentioned group message is kept, marked Unmentioned: the chat hub
+	// decides (fiona mode drops or reads it, agents mode answers it).
+	if m, ok := accept(t, in, signalfake.GroupMessage(member, group, "chatter", 1)); !ok || !m.Unmentioned || m.Text != "chatter" {
+		t.Fatalf("an unmentioned message = %+v, %v", m, ok)
 	}
 	env := signalfake.GroupMessage(member, group, "￼ what now?", 2)
 	dm := env["envelope"].(map[string]any)["dataMessage"].(map[string]any)
@@ -214,8 +216,8 @@ func TestRequireMention(t *testing.T) {
 }
 
 // With ReadUnmentioned, a group message that does not mention the account is
-// kept, marked Unmentioned, instead of dropped; the allow lists still decide
-// whose, and a mentioned message or a DM is not marked.
+// kept, marked Unmentioned; the allow lists still decide whose, and a
+// mentioned message or a DM is not marked. The chat hub reads or drops it.
 func TestReadUnmentioned(t *testing.T) {
 	c := cfg()
 	c.RequireMention, c.ReadUnmentioned = true, true

@@ -192,3 +192,77 @@ func TestAgentsNewNeedsARealDirectory(t *testing.T) {
 	r.reply(sigGroup, "no agent nothing-like-this for this chat")
 	r.quiet(0)
 }
+
+// Agents mode needs no mention, and /chat <message> is a one-off to fiona
+// through the regular chat path (so the mention rule still applies to it)
+// without leaving agents mode.
+func TestChatInAgentsModeIsAOneOffToFiona(t *testing.T) {
+	dir := t.TempDir()
+	fake := fakellm.New(t,
+		fakellm.Turn{When: asFiona, Content: "fiona reply"},
+		fakellm.Turn{When: asAgent, Content: "agent reply"},
+		fakellm.Turn{When: asFiona, Content: "fiona again"},
+		fakellm.Turn{When: asAgent, Content: "second agent reply"},
+	)
+	r := newChatRig(t, fake, "[platforms.signal]\nrequire_mention = true\n"+singleUser)
+	// Enter agents mode: still fiona mode, so the command needs a mention.
+	r.say("@" + sigAccount + " /agents new " + dir)
+	r.replyLike(sigGroup, "Agent started in "+dir)
+
+	r.say("@" + sigAccount + " /chat hello fiona")
+	r.reply(sigGroup, "fiona reply")
+	if got := noModelNote(lastUser(t, fake, 0)); got != "hello fiona" {
+		t.Fatalf("fiona got %q", got)
+	}
+
+	// Still agents mode: no mention needed, and plain text goes to the agent.
+	r.say("plain agent message")
+	r.reply(sigGroup, "agent reply")
+	if got := noModelNote(lastUser(t, fake, 1)); got != "plain agent message" {
+		t.Fatalf("the agent got %q", got)
+	}
+
+	// An unmentioned /chat follows the mention rule and is dropped (no
+	// read_unmentioned here), not answered and not sent to the agent.
+	r.say("/chat not tagged")
+	r.quiet(2)
+
+	// A mentioned /chat works again, still without changing the mode.
+	r.say("@" + sigAccount + " /chat again")
+	r.reply(sigGroup, "fiona again")
+	r.say("second agent message")
+	r.reply(sigGroup, "second agent reply")
+	if got := noModelNote(lastUser(t, fake, 3)); got != "second agent message" {
+		t.Fatalf("after the one-offs the agent got %q", got)
+	}
+}
+
+// In agents mode with read_unmentioned, an untagged /chat is not answered but
+// recorded in fiona's history (without the /chat prefix); a later tagged /chat
+// carries it into her turn. Plain untagged messages still go to the agent.
+func TestUntaggedChatIsRecordedInFionasHistory(t *testing.T) {
+	dir := t.TempDir()
+	fake := fakellm.New(t,
+		fakellm.Turn{When: asAgent, Content: "agent fixed it"},
+		fakellm.Turn{When: asFiona, Content: "fiona sees the plan"},
+	)
+	r := newChatRig(t, fake, "[platforms.signal]\nrequire_mention = true\nread_unmentioned = true\n"+singleUser)
+	r.say("@" + sigAccount + " /agents new " + dir)
+	r.replyLike(sigGroup, "Agent started in "+dir)
+
+	// Untagged /chat: recorded for fiona, no reply, no model request.
+	r.say("/chat let's ask the agent to fix the tests")
+	r.quiet(0)
+	// A plain untagged message is still the agent's.
+	r.say("go fix the tests")
+	r.reply(sigGroup, "agent fixed it")
+	// A tagged /chat addresses fiona and carries the recorded line in her turn.
+	r.say("@" + sigAccount + " /chat what do you think?")
+	r.reply(sigGroup, "fiona sees the plan")
+	if got, want := joinedUser(t, fake, 1), "let's ask the agent to fix the tests\n\nwhat do you think?"; got != want {
+		t.Fatalf("fiona's turn = %q, want %q", got, want)
+	}
+	if strings.Contains(lastUser(t, fake, 1), "/chat") {
+		t.Fatalf("fiona's history carries the /chat prefix: %q", lastUser(t, fake, 1))
+	}
+}

@@ -39,7 +39,7 @@ const (
 	typingEvery  = 5 * time.Second
 	quoteMax     = 500
 	queuedAck    = "Got it. This will be handled after the current task is done."
-	commandsHelp = "/new, /stop, /status, /model, /sendnow, /sendall, /approve, /deny, /image, /fiona, /agents, /web"
+	commandsHelp = "/new, /stop, /status, /model, /sendnow, /sendall, /approve, /deny, /image, /fiona, /agents, /chat, /web"
 	imageUsage   = "Use /image [WIDTHxHEIGHT] and what to draw, such as /image 1536x1024 a lighthouse at dusk; " +
 		"send pictures with it to change them, saying what to change. It goes to the image model as you typed it; " +
 		"no chat model reads it."
@@ -733,12 +733,33 @@ func (h *chatHub) handle(data []byte) {
 		return
 	}
 	cs := h.state(in.Chat)
-	if in.Unmentioned {
-		cs.work.push(func() { h.read(cs, in) })
+	if in.Unmentioned && cs.getMode() != modeAgents {
+		// Fiona mode: a group message that did not mention the account is read
+		// into the chat's session when read_unmentioned says so, else dropped.
+		// Agents mode needs no mention, so it falls through as a message.
+		if h.cfg.ReadUnmentioned {
+			cs.work.push(func() { h.read(cs, in) })
+		}
 		return
 	}
 	if name, args, ok := parseCommand(in.Text); ok {
 		ts := in.Timestamp
+		if name == "chat" {
+			// /chat <message>: a one-off to fiona, as if this were a regular
+			// chat message, without changing the chat's mode. It follows the
+			// mention rule like any fiona message: in agents mode an
+			// unmentioned /chat is read or dropped, never answered.
+			if in.Unmentioned {
+				if h.cfg.ReadUnmentioned {
+					sub := in
+					sub.Text = args
+					cs.work.push(func() { h.read(cs, sub) })
+				}
+				return
+			}
+			cs.cmds.push(func() { h.chatOneOff(cs, in, args) })
+			return
+		}
 		if name == "sendnow" {
 			text, who := fromSender(in, args), senders(in)
 			cs.cmds.push(func() {
@@ -759,6 +780,25 @@ func (h *chatHub) handle(data []byte) {
 		return
 	}
 	cs.work.push(func() { h.message(cs, in) })
+}
+
+// chatOneOff is /chat <message>: one message to fiona through the regular
+// chat path, leaving the chat's mode alone. Its sender, quote and attachments
+// ride it as they would any chat message.
+func (h *chatHub) chatOneOff(cs *chatState, in signal.Inbound, args string) {
+	sub := in
+	sub.Text = args
+	text, images := h.userText(sub)
+	if strings.TrimSpace(text) == "" {
+		cs.say("Usage: /chat <message>")
+		return
+	}
+	var sentAt time.Time
+	if in.Timestamp > 0 {
+		sentAt = time.UnixMilli(in.Timestamp).In(prompt.LocalZone())
+	}
+	h.warnDown(cs, h.chatSessionModel(cs))
+	h.deliver(cs, text, images, false, sentAt, senders(in))
 }
 
 // parseCommand reads a control command: a first word that is "/" and
@@ -816,19 +856,6 @@ func (h *chatHub) read(cs *chatState, in signal.Inbound) {
 	var sentAt time.Time
 	if in.Timestamp > 0 {
 		sentAt = time.UnixMilli(in.Timestamp).In(prompt.LocalZone())
-	}
-	if cs.getMode() == modeAgents {
-		// Talking to an agent: chatter the chat is not mentioned in is read
-		// into that agent's conversation, not fiona's.
-		if w, ok := h.srv.boundAgent(h.srv.base, cs.stamp); ok {
-			if l, err := h.srv.load(h.srv.base, w.ID); err == nil {
-				if err := l.readAt(text, sentAt, images); err == nil {
-					h.srv.maybeUnload(l)
-					return
-				}
-			}
-		}
-		return
 	}
 	s := h.srv
 	cs.sessMu.Lock()

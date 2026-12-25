@@ -15,7 +15,8 @@ type Config struct {
 	DMMode         string   // "allow" | "ignore"
 	RequireMention bool
 	// ReadUnmentioned keeps, under RequireMention, the group messages that do
-	// not mention the account: the chat's session reads them without a reply.
+	// not mention the account: the chat's session reads them without a reply
+	// in fiona mode. Agents mode needs no mention and answers them directly.
 	ReadUnmentioned bool
 	PerUser         bool // group sessions per sender
 }

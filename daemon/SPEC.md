@@ -501,13 +501,15 @@ matches) and starts the same cooldown.
   send, typing, receipts, attachments, groups, allowlists, `require_mention`,
   and `read_unmentioned`: under `require_mention`, a group message that does
   not mention the account is read into the chat's session with no turn and no
-  reply, and once the chat goes quiet (`prefill_after`) its next turn's
+  reply in fiona mode (agents mode needs no mention and answers it; a `/chat`
+  message follows the fiona rule), and once the chat goes quiet (`prefill_after`) its next turn's
   request is prefilled on the model that last answered it, if that model
   declares `prefill_only` (`phases/15-read-unmentioned.md`). Control
   messages (`/stop`, `/new`, `/sendnow`, `/sendall`, `/status`, `/approve`,
-  `/deny`, `/image`, `/fiona`, `/agents`, `/web`) bypass the queue. `/fiona`
-  and `/agents` switch the chat between fiona and its bound agent (see
-  below). `/web` gives a one-use code for the read-only web view (section 5).
+  `/deny`, `/image`, `/fiona`, `/agents`, `/chat`, `/web`) bypass the queue.
+  `/fiona` and `/agents` switch the chat between fiona and its bound agent
+  (see below). `/web` gives a one-use code for the read-only web view (section
+  5).
   `/image [WIDTHxHEIGHT] <prompt>` sends the prompt as typed to `[images]`
   and the picture back as an attachment, changing the pictures sent with it
   if any; no model reads it and nothing enters the chat's session
@@ -600,7 +602,13 @@ matches) and starts the same cooldown.
 - `/agents` puts fiona aside for the chat: plain messages go to the bound
   agent as a relay send would (with the sender's name, the message time and
   images), and the bound agent's replies, approvals and questions reach the
-  chat directly; no chat model reads them. `/agents list` numbers the agents
+  chat directly; no chat model reads them. In agents mode the mention
+  requirement is off: plain messages and commands need no @mention. `/chat
+  <message>` sends one message to fiona through the regular chat path without
+  changing the mode; the mention rule applies to it, so a mentioned message
+  (or any when `require_mention` is off) is delivered to her as a turn, while
+  an unmentioned one under `require_mention` is read into her session when
+  `read_unmentioned` is on, else dropped. `/agents list` numbers the agents
   the chat can drive (the bound one, the chat's own, and on a single-user
   instance the terminal sessions, as `relay list`), `/agents use
   <number|id|title>` binds one, `/agents new <directory>` starts one on
