@@ -81,7 +81,7 @@ tolerance = 0.1
 }
 
 func TestPromptsHaveNoPlaceholdersLeft(t *testing.T) {
-	w := WorkerPrompt("/runs/r1", []string{"/data/a", "/data/b"}, []string{"k1", "k2"})
+	w := AgentPrompt("/runs/r1", []string{"/data/a", "/data/b"}, []string{"k1", "k2"})
 	m := ManagerPrompt("/runs/r1", []string{"k1", "k2"}, "Find {KEYS} and {RUN_DIR}.")
 	for _, p := range []string{w, m} {
 		for _, ph := range []string{"{RUN_DIR}", "{DATA}", "{KEYS}"} {
@@ -92,7 +92,7 @@ func TestPromptsHaveNoPlaceholdersLeft(t *testing.T) {
 	}
 	for _, want := range []string{"Your run directory is /runs/r1.", "mounted read-only at /data/a, /data/b,", "The keys are: k1, k2.", "your home is /runs/r1/.home."} {
 		if !strings.Contains(w, want) {
-			t.Errorf("worker prompt lacks %q", want)
+			t.Errorf("agent prompt lacks %q", want)
 		}
 	}
 	if !strings.HasSuffix(m, "The problem:\nFind {KEYS} and {RUN_DIR}.") || !strings.Contains(m, "RESULTS.txt has every key (k1, k2)") {

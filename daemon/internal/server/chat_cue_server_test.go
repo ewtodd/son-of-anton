@@ -3,7 +3,7 @@ package server_test
 // In a group whose one session every member shares, a turn that answers
 // people ends its model-facing text with a line naming them, "[Reply to
 // Alice.]", after every other note: a small model loses track of a sender
-// named only at the start of a long turn. A worker started from such a chat
+// named only at the start of a long turn. An agent started from such a chat
 // works for whoever sent to it last, and its reports, approvals and questions
 // name them. DMs and per-member sessions are unchanged.
 
@@ -247,153 +247,130 @@ func TestJoinedMessagesNameEachSenderOnce(t *testing.T) {
 	}
 }
 
-// A worker Alice started and Bob fed reports for Bob, the newest. Its first
+// An agent Alice started and Bob fed reports for Bob, the newest. Its first
 // report waits in the chat's queue behind fiona's turn.
-func TestAWorkerReportNamesWhoSentToItLast(t *testing.T) {
+func TestAnAgentReportNamesWhoSentToItLast(t *testing.T) {
 	dir := t.TempDir()
 	hold := make(chan struct{})
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "build it"})}},
 		fakellm.Turn{When: asFiona, Content: "Started.", Release: hold},
-		fakellm.Turn{When: asWorker, Content: "build report one"},
-		fakellm.Turn{When: "build report one", Content: "Built."},
+		fakellm.Turn{When: asAgent, Content: "build report one"},
 		fakellm.Turn{When: "Bob: now the tests", ToolCalls: []fakellm.ToolCall{relayCall("r2", map[string]any{"action": "send", "message": "run the tests"})}},
 		fakellm.Turn{When: asFiona, Content: "Passed on."},
-		fakellm.Turn{When: asWorker, Content: "test report two"},
-		fakellm.Turn{When: "test report two", Content: "Tests pass."},
+		fakellm.Turn{When: asAgent, Content: "test report two"},
 	)
 	r := newPeopleRig(t, fake, sharedGroup)
 	r.sayAs(sigAlice, "Alice", "start the build")
-	st := openStore(t, r.h.home)
-	waitUntil(t, "the worker's report queued in the chat", func() bool {
-		id, err := st.ChatSession(context.Background(), sharedStamp)
-		if err != nil {
-			return false
-		}
-		items, _ := st.QueueItems(context.Background(), id)
-		return len(items) == 1 && items[0].Kind == "notice"
-	})
+	// The report goes straight to Signal, while fiona's turn is still held:
+	// no chat model reads or relays it.
+	r.replyLike(sigGroup, "[agent ", "finished, for Alice]", "build report one")
 	close(hold)
-	r.reply(sigGroup, "Built.")
 	r.sayAs(sigBob, "Bob", "now the tests")
-	r.reply(sigGroup, "Tests pass.")
-	worker, _ := toolResult(t, fake, "r1")["worker"].(string)
-	if fed := toolResult(t, fake, "r2"); fed["worker"] != worker {
-		t.Fatalf("Bob's send went to %v, not %s", fed["worker"], worker)
+	r.reply(sigGroup, "Passed on.")
+	st := openStore(t, r.h.home)
+	agent, _ := toolResult(t, fake, "r1")["agent"].(string)
+	if fed := toolResult(t, fake, "r2"); fed["agent"] != agent {
+		t.Fatalf("Bob's send went to %v, not %s", fed["agent"], agent)
 	}
-
-	for _, c := range []struct{ report, who string }{{"build report one", "Alice"}, {"test report two", "Bob"}} {
-		got := lastUser(t, fake, requestWith(t, fake, c.report))
-		if !strings.Contains(got, "("+worker+") finished, for "+c.who+"]\n"+c.report+"\n\n") ||
-			!strings.HasSuffix(got, "\n\n[Reply to "+c.who+".]") {
-			t.Fatalf("the report %q reached fiona as %q", c.report, got)
-		}
+	r.replyLike(sigGroup, "[agent ", "("+agent+") finished, for Bob]", "test report two")
+	if wi := requestWith(t, fake, asAgent); lastUser(t, fake, wi) != "build it" {
+		t.Fatalf("the agent, which is no chat, got %q", lastUser(t, fake, wi))
 	}
-	if wi := requestWith(t, fake, asWorker); lastUser(t, fake, wi) != "build it" {
-		t.Fatalf("the worker, which is no chat, got %q", lastUser(t, fake, wi))
-	}
-	if who, err := st.Requester(context.Background(), worker); err != nil || len(who) != 1 || who[0] != "Bob" {
-		t.Fatalf("the worker works for %q, %v", who, err)
+	if who, err := st.Requester(context.Background(), agent); err != nil || len(who) != 1 || who[0] != "Bob" {
+		t.Fatalf("the agent works for %q, %v", who, err)
 	}
 }
 
-func TestAFailedWorkerReportNamesWhoAsked(t *testing.T) {
+func TestAFailedAgentReportNamesWhoAsked(t *testing.T) {
 	dir := t.TempDir()
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "try it"})}},
 		fakellm.Turn{When: asFiona, Content: "Started."},
-		fakellm.Turn{When: asWorker, Status: 400, Body: "no such model here"},
-		fakellm.Turn{When: "no such model here", Content: "It failed."},
+		fakellm.Turn{When: asAgent, Status: 400, Body: "no such model here"},
 	)
 	r := newPeopleRig(t, fake, sharedGroup)
 	r.sayAs(sigAlice, "Alice", "try it")
-	r.reply(sigGroup, "It failed.")
-	worker, _ := toolResult(t, fake, "r1")["worker"].(string)
-	got := lastUser(t, fake, requestWith(t, fake, "no such model here"))
-	if !strings.Contains(got, "("+worker+") failed, for Alice: ") || !strings.HasSuffix(got, "\n\n[Reply to Alice.]") {
-		t.Fatalf("the failed report reached fiona as %q", got)
+	report := r.replyLike(sigGroup, "[agent ", "failed, for Alice: provider: HTTP 400: no such model here]")
+	agent, _ := toolResult(t, fake, "r1")["agent"].(string)
+	if !strings.Contains(report.Text, "("+agent+") failed, for Alice: ") {
+		t.Fatalf("the failed report = %q", report.Text)
 	}
 }
 
-func TestAStoppedWorkerReportNamesWhoAsked(t *testing.T) {
+func TestAStoppedAgentReportNamesWhoAsked(t *testing.T) {
 	dir := t.TempDir()
 	hold := make(chan struct{})
 	defer close(hold)
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "long job"})}},
 		fakellm.Turn{When: asFiona, Content: "Started."},
-		fakellm.Turn{When: asWorker, Content: "working", Release: hold},
+		fakellm.Turn{When: asAgent, Content: "working", Release: hold},
 		fakellm.Turn{When: "Bob: stop it", ToolCalls: []fakellm.ToolCall{relayCall("r2", map[string]any{"action": "stop"})}},
 		fakellm.Turn{When: asFiona, Content: "Stopping."},
-		fakellm.Turn{When: "was stopped", Content: "It stopped."},
 	)
 	r := newPeopleRig(t, fake, sharedGroup)
 	r.sayAs(sigAlice, "Alice", "start the long job")
 	r.reply(sigGroup, "Started.")
-	waitUntil(t, "the worker's request", func() bool { return requestWith(t, fake, asWorker) >= 0 })
+	waitUntil(t, "the agent's request", func() bool { return requestWith(t, fake, asAgent) >= 0 })
 	r.sayAs(sigBob, "Bob", "stop it")
-	r.reply(sigGroup, "It stopped.")
-	worker, _ := toolResult(t, fake, "r1")["worker"].(string)
-	got := lastUser(t, fake, requestWith(t, fake, "was stopped"))
-	if !strings.Contains(got, "("+worker+") was stopped, for Alice]") || !strings.HasSuffix(got, "\n\n[Reply to Alice.]") {
-		t.Fatalf("the stopped report reached fiona as %q", got)
+	report := r.replyLike(sigGroup, "[agent ", "was stopped, for Alice]")
+	agent, _ := toolResult(t, fake, "r1")["agent"].(string)
+	if !strings.Contains(report.Text, "("+agent+") was stopped, for Alice]") {
+		t.Fatalf("the stopped report = %q", report.Text)
 	}
 }
 
-// On a single-user instance another chat may feed a worker, but its reports
+// On a single-user instance another chat may feed an agent, but its reports
 // still go to the chat that owns it, where nobody named asked: they name
 // nobody.
 func TestASendFromAnotherChatLeavesTheReportUnnamed(t *testing.T) {
 	dir := t.TempDir()
-	var worker atomic.Value
+	var agent atomic.Value
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "build it"})}},
 		fakellm.Turn{When: asFiona, Content: "Started."},
-		fakellm.Turn{When: asWorker, Content: "build report one"},
-		fakellm.Turn{When: "build report one", Content: "Built."},
+		fakellm.Turn{When: asAgent, Content: "build report one"},
 		fakellm.Turn{When: "Bob: test it too", ToolCalls: []fakellm.ToolCall{{ID: "r2", Name: "relay", ArgumentsFunc: func() string {
-			id, _ := worker.Load().(string)
+			id, _ := agent.Load().(string)
 			return `{"action":"send","session":"` + id + `","message":"run the tests"}`
 		}}}},
 		fakellm.Turn{When: asFiona, Content: "Passed on."},
-		fakellm.Turn{When: asWorker, Content: "test report two"},
-		fakellm.Turn{When: "test report two", Content: "Tests pass."},
+		fakellm.Turn{When: asAgent, Content: "test report two"},
 	)
 	r := newPeopleRig(t, fake, sharedGroup+"single_user = true\n")
 	r.sayAs(sigAlice, "Alice", "start the build")
-	r.reply(sigGroup, "Built.")
-	id, _ := toolResult(t, fake, "r1")["worker"].(string)
-	worker.Store(id)
+	id, _ := toolResult(t, fake, "r1")["agent"].(string)
+	agent.Store(id)
+	r.replyLike(sigGroup, "[agent ", "("+id+") finished, for Alice]", "build report one")
 	r.sayAsIn(sigGroup2, sigBob, "Bob", "test it too")
 	r.reply(sigGroup2, "Passed on.")
-	r.reply(sigGroup, "Tests pass.")
-	got := lastUser(t, fake, requestWith(t, fake, "test report two"))
-	if !strings.Contains(got, "("+id+") finished]\ntest report two") || strings.Contains(got, "[Reply to") {
-		t.Fatalf("the owner chat heard the other chat's report as %q", got)
+	report := r.replyLike(sigGroup, "[agent ", "("+id+") finished]", "test report two")
+	if strings.Contains(report.Text, ", for ") {
+		t.Fatalf("the owner chat heard the other chat's report as %q", report.Text)
 	}
 }
 
-// The requester lives in the store, as the worker's owner does: a worker
+// The requester lives in the store, as the agent's owner does: an agent
 // queued before a restart reports for its requester after it.
-func TestAWorkersRequesterSurvivesARestart(t *testing.T) {
+func TestAnAgentsRequesterSurvivesARestart(t *testing.T) {
 	t.Setenv("SON_OF_ANTON_TIMEZONE", "UTC")
 	dir := t.TempDir()
 	h := time.Now().UTC().Hour()
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "tonight please"})}},
 		fakellm.Turn{When: asFiona, Content: "Queued."},
-		fakellm.Turn{When: asWorker, Content: "nightly report"},
-		fakellm.Turn{When: "nightly report", Content: "It ran."},
+		fakellm.Turn{When: asAgent, Content: "nightly report"},
 	)
-	r := newPeopleRig(t, fake, sharedGroup+fmt.Sprintf("\n[relay]\nworker_hours = [%d, %d]\n", (h+2)%24, (h+3)%24))
+	r := newPeopleRig(t, fake, sharedGroup+fmt.Sprintf("\n[relay]\nagent_hours = [%d, %d]\n", (h+2)%24, (h+3)%24))
 	r.sayAs(sigAlice, "Alice", "run it tonight")
 	r.reply(sigGroup, "Queued.")
-	worker, _ := toolResult(t, fake, "r1")["worker"].(string)
-	if requestWith(t, fake, asWorker) >= 0 {
-		t.Fatal("the worker ran outside its hours")
+	agent, _ := toolResult(t, fake, "r1")["agent"].(string)
+	if requestWith(t, fake, asAgent) >= 0 {
+		t.Fatal("the agent ran outside its hours")
 	}
 
-	// The daemon comes back with no hours, so the queued worker runs.
+	// The daemon comes back with no hours, so the queued agent runs.
 	if err := r.h.stop(); err != nil {
 		t.Fatal(err)
 	}
@@ -401,14 +378,13 @@ func TestAWorkersRequesterSurvivesARestart(t *testing.T) {
 	before := r.sig.Connects()
 	r.h.start()
 	waitUntil(t, "the daemon back on the event stream", func() bool { return r.sig.Connects() > before })
-	r.reply(sigGroup, "It ran.")
-	got := lastUser(t, fake, requestWith(t, fake, "nightly report"))
-	if !strings.Contains(got, "("+worker+") finished, for Alice]\nnightly report") || !strings.HasSuffix(got, "\n\n[Reply to Alice.]") {
-		t.Fatalf("after a restart the report reached fiona as %q", got)
+	report := r.replyLike(sigGroup, "[agent ", "finished, for Alice]", "nightly report")
+	if !strings.Contains(report.Text, "("+agent+") finished, for Alice]\nnightly report") {
+		t.Fatalf("after a restart the report = %q", report.Text)
 	}
 }
 
-func TestAWorkersApprovalInASharedGroupNamesWhoAsked(t *testing.T) {
+func TestAnAgentsApprovalInASharedGroupNamesWhoAsked(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "f.txt")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
@@ -416,25 +392,24 @@ func TestAWorkersApprovalInASharedGroupNamesWhoAsked(t *testing.T) {
 	}
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "make f.txt writable"})}},
-		fakellm.Turn{When: asFiona, Content: "Asked the worker."},
-		fakellm.Turn{When: asWorker, ToolCalls: []fakellm.ToolCall{bashCall("c1", "chmod 777 f.txt")}},
-		fakellm.Turn{When: asWorker, Content: "it is writable now"},
-		fakellm.Turn{When: "it is writable now", Content: "Done, f.txt is writable."},
+		fakellm.Turn{When: asFiona, Content: "Asked the agent."},
+		fakellm.Turn{When: asAgent, ToolCalls: []fakellm.ToolCall{bashCall("c1", "chmod 777 f.txt")}},
+		fakellm.Turn{When: asAgent, Content: "it is writable now"},
 	)
 	r := newPeopleRig(t, fake, sharedGroup)
 	r.sayAs(sigAlice, "Alice", "make f.txt writable")
 	ask := r.replyLike(sigGroup, "⚠️ Permission requested", "chmod 777")
-	if !regexp.MustCompile(`^Worker [^\n]+ \(for Alice\): ⚠️ Permission requested: run a command\n`).MatchString(ask.Text) {
-		t.Fatalf("a shared group's worker approval = %q", ask.Text)
+	if !regexp.MustCompile(`^Agent [^\n]+ \(for Alice\): ⚠️ Permission requested: run a command\n`).MatchString(ask.Text) {
+		t.Fatalf("a shared group's agent approval = %q", ask.Text)
 	}
 	r.sayAs(sigBob, "Bob", "/approve")
-	r.reply(sigGroup, "Done, f.txt is writable.")
+	r.replyLike(sigGroup, "[agent ", "finished, for Alice]", "it is writable now")
 	if fi, _ := os.Stat(f); fi.Mode().Perm() != 0o777 {
 		t.Fatal("the approved command ran")
 	}
 }
 
-func TestADMsWorkerReportIsUnchanged(t *testing.T) {
+func TestADMsAgentReportIsUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "f.txt")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
@@ -443,24 +418,24 @@ func TestADMsWorkerReportIsUnchanged(t *testing.T) {
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "make f.txt writable"})}},
 		fakellm.Turn{When: asFiona, Content: "Started."},
-		fakellm.Turn{When: asWorker, ToolCalls: []fakellm.ToolCall{bashCall("c1", "chmod 777 f.txt")}},
-		fakellm.Turn{When: asWorker, Content: "dm report"},
-		fakellm.Turn{When: "dm report", Content: "Done."},
+		fakellm.Turn{When: asAgent, ToolCalls: []fakellm.ToolCall{bashCall("c1", "chmod 777 f.txt")}},
+		fakellm.Turn{When: asAgent, Content: "dm report"},
 	)
 	r := newPeopleRig(t, fake, sharedGroup)
 	r.dmAs(sigAlice, "Alice", "make f.txt writable")
 	ask := r.sig.WaitSend(t, "the approval", func(m signalfake.Sent) bool {
 		return m.To == sigAlice && strings.Contains(m.Text, "Permission requested")
 	})
-	if !regexp.MustCompile(`^Worker [^\n(]+: ⚠️ Permission requested: run a command\n`).MatchString(ask.Text) {
-		t.Fatalf("a DM's worker approval = %q", ask.Text)
+	if !regexp.MustCompile(`^Agent [^\n(]+: ⚠️ Permission requested: run a command\n`).MatchString(ask.Text) {
+		t.Fatalf("a DM's agent approval = %q", ask.Text)
 	}
 	r.dmAs(sigAlice, "Alice", "/approve")
-	r.dmReply(sigAlice, "Done.")
-	worker, _ := toolResult(t, fake, "r1")["worker"].(string)
-	got := noModelNote(lastUser(t, fake, requestWith(t, fake, "dm report")))
-	if !regexp.MustCompile(`^\[worker [^\n]+ \(` + worker + `\) finished\]\ndm report$`).MatchString(got) {
-		t.Fatalf("a DM's worker report reached fiona as %q", got)
+	agent, _ := toolResult(t, fake, "r1")["agent"].(string)
+	got := r.sig.WaitSend(t, "the agent's report", func(m signalfake.Sent) bool {
+		return m.To == sigAlice && strings.Contains(m.Text, "dm report")
+	})
+	if !regexp.MustCompile(`^\[agent [^\n]+ \(` + agent + `\) finished\]\ndm report$`).MatchString(got.Text) {
+		t.Fatalf("a DM's agent report = %q", got.Text)
 	}
 	noCue(t, fake)
 }

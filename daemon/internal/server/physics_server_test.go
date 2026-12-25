@@ -1,8 +1,8 @@
 package server_test
 
-// Phase 11c: physics runs. A worker session (sandboxed, in the run directory)
+// Phase 11c: physics runs. An agent session (sandboxed, in the run directory)
 // and a manager session (read-only) are driven by the run's controller, both
-// against internal/fakellm: the worker's turns are told apart from the
+// against internal/fakellm: the agent's turns are told apart from the
 // manager's by their system prompts (fakellm's When). The tests that run
 // commands in the sandbox skip, saying why, where bwrap cannot run.
 
@@ -32,11 +32,11 @@ const (
 
 	formatOK = "RESULTS.txt: every key present, each a plain number."
 
-	workerMark  = "on a physics analysis problem on your own"
+	agentMark   = "on a physics analysis problem on your own"
 	managerMark = "You review a physics analysis"
 )
 
-func wt(t fakellm.Turn) fakellm.Turn { t.When = workerMark; return t }
+func wt(t fakellm.Turn) fakellm.Turn { t.When = agentMark; return t }
 func mt(t fakellm.Turn) fakellm.Turn { t.When = managerMark; return t }
 
 func tcall(id, name string, args map[string]any) fakellm.ToolCall {
@@ -272,22 +272,22 @@ func TestPhysicsRunPasses(t *testing.T) {
 		t.Errorf("REVIEWS.md = %q", rv)
 	}
 
-	// The worker's first message is PROBLEM.md and "Begin."; the manager's is
+	// The agent's first message is PROBLEM.md and "Begin."; the manager's is
 	// the review message in its exact form.
-	wr, mr := e.requests(workerMark), e.requests(managerMark)
+	wr, mr := e.requests(agentMark), e.requests(managerMark)
 	if len(wr) != 2 || len(mr) != 2 {
-		t.Fatalf("requests: worker %v manager %v", wr, mr)
+		t.Fatalf("requests: agent %v manager %v", wr, mr)
 	}
 	first := wire(t, e.fake, wr[0])
 	if first[1]["role"] != "user" || first[1]["content"] != readFile(t, filepath.Join(dir, "PROBLEM.md"))+"\nBegin." {
-		t.Errorf("the worker's first message = %q", first[1]["content"])
+		t.Errorf("the agent's first message = %q", first[1]["content"])
 	}
 	wantReview := "Review of work session 1 of at most 3.\n\nThe agent's closing message:\nFound both values.\nSee RESULTS.txt.\n\n" + formatOK + "\n\nThe session's commands are in logs/session-1.md."
 	if got := e.lastContent(mr[0]); got != wantReview {
 		t.Errorf("the review message:\n%q\nwant\n%q", got, wantReview)
 	}
 
-	// The worker's tools are the sandbox set; the manager's read and review.
+	// The agent's tools are the sandbox set; the manager's read and review.
 	toolNames := func(i int) string {
 		var req struct {
 			Tools []struct {
@@ -302,7 +302,7 @@ func TestPhysicsRunPasses(t *testing.T) {
 		return strings.Join(names, ",")
 	}
 	if got := toolNames(wr[0]); got != "Bash,BashOutput,KillShell,Read,Write,Edit,Glob,Grep,TodoWrite" {
-		t.Errorf("the worker's tools: %s", got)
+		t.Errorf("the agent's tools: %s", got)
 	}
 	if got := toolNames(mr[0]); got != "Read,Glob,Grep,review" {
 		t.Errorf("the manager's tools: %s", got)
@@ -323,7 +323,7 @@ func TestPhysicsRunPasses(t *testing.T) {
 					t.Errorf("llm_call lacks %s: %s", k, line)
 				}
 			}
-			if ev["input_tokens"] == float64(200) && (ev["cached_tokens"] != float64(100) || ev["served_model"] != "served-x" || ev["stop_reason"] != "stop" || ev["agent"] != "worker" || ev["model"] != "test-model") {
+			if ev["input_tokens"] == float64(200) && (ev["cached_tokens"] != float64(100) || ev["served_model"] != "served-x" || ev["stop_reason"] != "stop" || ev["agent"] != "agent" || ev["model"] != "test-model") {
 				t.Errorf("llm_call: %s", line)
 			}
 		case "tool_call":
@@ -346,7 +346,7 @@ func TestPhysicsRunPasses(t *testing.T) {
 	var cfg struct {
 		Name         string   `json:"name"`
 		Data         []string `json:"data"`
-		WorkerModel  string   `json:"worker_model"`
+		AgentModel   string   `json:"agent_model"`
 		ManagerModel string   `json:"manager_model"`
 		Limits       struct {
 			MaxSessions   int     `json:"max_sessions"`
@@ -358,7 +358,7 @@ func TestPhysicsRunPasses(t *testing.T) {
 	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(dir, "config.json"))), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Name != "yap_A_peak" || len(cfg.Data) != 1 || cfg.WorkerModel != "test-model" || cfg.ManagerModel != "test-model" ||
+	if cfg.Name != "yap_A_peak" || len(cfg.Data) != 1 || cfg.AgentModel != "test-model" || cfg.ManagerModel != "test-model" ||
 		cfg.Limits.MaxSessions != 3 || cfg.Limits.SessionTokens != 400000 || cfg.Limits.TotalTokens != 3000000 || cfg.Limits.Hours != 8 {
 		t.Errorf("config.json: %+v", cfg)
 	}
@@ -422,13 +422,13 @@ func TestPhysicsContinueSendsTheFeedbackToTheSameSession(t *testing.T) {
 	if str(r, "state") != "passed" || r["sessions_done"] != float64(2) {
 		t.Fatalf("run: %v", r)
 	}
-	if r["worker_session"] != before["worker_session"] || r["manager_session"] != before["manager_session"] {
+	if r["agent_session"] != before["agent_session"] || r["manager_session"] != before["manager_session"] {
 		t.Errorf("the session ids changed: %v then %v", before, r)
 	}
 
-	wr, mr := e.requests(workerMark), e.requests(managerMark)
+	wr, mr := e.requests(agentMark), e.requests(managerMark)
 	if len(wr) != 4 || len(mr) != 4 {
-		t.Fatalf("requests: worker %v manager %v", wr, mr)
+		t.Fatalf("requests: agent %v manager %v", wr, mr)
 	}
 	// The manager's first review sees the bad value's format.
 	wantCheck := `RESULTS.txt: not plain numbers: width_b ("88.27 +- 0.1").`
@@ -443,7 +443,7 @@ func TestPhysicsContinueSendsTheFeedbackToTheSameSession(t *testing.T) {
 	prev, next := e.fake.Messages(wr[1]), e.fake.Messages(wr[2])
 	for i := range prev {
 		if !bytes.Equal(prev[i], next[i]) {
-			t.Fatalf("message %d of the worker's request changed:\n%s\n%s", i, prev[i], next[i])
+			t.Fatalf("message %d of the agent's request changed:\n%s\n%s", i, prev[i], next[i])
 		}
 	}
 	if len(next) != len(prev)+2 { // its closing message, then the feedback
@@ -481,9 +481,9 @@ func TestPhysicsLastSessionAndMissingReview(t *testing.T) {
 	if str(r, "state") != "passed" || r["sessions_done"] != float64(2) {
 		t.Fatalf("run: %v", r)
 	}
-	wr, mr := e.requests(workerMark), e.requests(managerMark)
+	wr, mr := e.requests(agentMark), e.requests(managerMark)
 	if len(wr) != 3 || len(mr) != 4 {
-		t.Fatalf("requests: worker %v manager %v (no third work session after the last review)", wr, mr)
+		t.Fatalf("requests: agent %v manager %v (no third work session after the last review)", wr, mr)
 	}
 	if got := e.lastContent(mr[0]); !strings.Contains(got, "The agent's closing message:\nnothing written\n\nRESULTS.txt: missing.\n") {
 		t.Errorf("the review message: %q", got)
@@ -552,12 +552,12 @@ func TestPhysicsNoRequestCarriesTheSpec(t *testing.T) {
 	if !strings.Contains(kept, expA) || !strings.Contains(kept, tolB) {
 		t.Errorf("the kept spec lacks its values:\n%s", kept)
 	}
-	wr, mr := e.requests(workerMark), e.requests(managerMark)
+	wr, mr := e.requests(agentMark), e.requests(managerMark)
 	for _, c := range []struct {
 		who string
 		res map[string]string
 		ids []string
-	}{{"worker", e.toolResults(wr[1]), []string{"w1", "w2"}}, {"manager", e.toolResults(mr[1]), []string{"m1"}}} {
+	}{{"agent", e.toolResults(wr[1]), []string{"w1", "w2"}}, {"manager", e.toolResults(mr[1]), []string{"m1"}}} {
 		for _, id := range c.ids {
 			if got := c.res[id]; !strings.Contains(got, "outside the paths this session may use") || !strings.Contains(got, dir) {
 				t.Errorf("the %s's %s: %q", c.who, id, got)
@@ -681,9 +681,9 @@ func TestPhysicsSessionLimit(t *testing.T) {
 	if str(r, "state") != "passed" || r["sessions_done"] != float64(1) {
 		t.Fatalf("run: %v", r)
 	}
-	wr := e.requests(workerMark)
+	wr := e.requests(agentMark)
 	if len(wr) != 2 {
-		t.Fatalf("worker requests %v", wr)
+		t.Fatalf("agent requests %v", wr)
 	}
 	msgs := wire(t, e.fake, wr[1])
 	if got := e.lastContent(wr[1]); got != "This work session's budget is nearly spent. Update NOTES.md and RESULTS.txt with where things stand, then stop." {
@@ -712,8 +712,8 @@ func TestPhysicsSessionLimitInterrupt(t *testing.T) {
 	if str(r, "state") != "failed" || r["sessions_done"] != float64(1) {
 		t.Fatalf("run: %v", r)
 	}
-	if wr := e.requests(workerMark); len(wr) != 1 {
-		t.Errorf("the worker made %d requests, want 1 (stopped at 125%%)", len(wr))
+	if wr := e.requests(agentMark); len(wr) != 1 {
+		t.Errorf("the agent made %d requests, want 1 (stopped at 125%%)", len(wr))
 	}
 	if mr := e.requests(managerMark); len(mr) != 2 {
 		t.Errorf("the manager made %d requests, want a review", len(mr))
@@ -729,7 +729,7 @@ func TestPhysicsSessionLimitInterrupt(t *testing.T) {
 }
 
 func TestPhysicsTotalTokensScoresWithoutAReview(t *testing.T) {
-	// total_tokens spent: the worker gets the budget message, and the run is
+	// total_tokens spent: the agent gets the budget message, and the run is
 	// scored when it stops, with no review (the fake has no manager turns, so
 	// a manager request would fail the test).
 	e := newPhys(t, false, "total_tokens = 1000\n",
@@ -741,9 +741,9 @@ func TestPhysicsTotalTokensScoresWithoutAReview(t *testing.T) {
 	if str(r, "state") != "passed" {
 		t.Fatalf("run: %v", r)
 	}
-	wr := e.requests(workerMark)
+	wr := e.requests(agentMark)
 	if len(wr) != 2 || !strings.HasPrefix(e.lastContent(wr[1]), "This work session's budget is nearly spent.") {
-		t.Fatalf("worker requests %v", wr)
+		t.Fatalf("agent requests %v", wr)
 	}
 	if mr := e.requests(managerMark); len(mr) != 0 {
 		t.Errorf("a review was asked for: %v", mr)
@@ -762,9 +762,9 @@ func TestPhysicsHoursScoreWithoutAReview(t *testing.T) {
 	if str(r, "state") != "failed" {
 		t.Fatalf("run: %v", r)
 	}
-	wr := e.requests(workerMark)
+	wr := e.requests(agentMark)
 	if len(wr) != 2 || !strings.HasPrefix(e.lastContent(wr[1]), "This work session's budget is nearly spent.") {
-		t.Fatalf("worker requests %v", wr)
+		t.Fatalf("agent requests %v", wr)
 	}
 	if mr := e.requests(managerMark); len(mr) != 0 {
 		t.Errorf("a review was asked for: %v", mr)
@@ -781,7 +781,7 @@ func TestPhysicsOneRunAtATimeAndInterrupted(t *testing.T) {
 	)
 	w := e.start(e.spec(), nil)
 	id := str(w, "id")
-	waitUntil(t, "the worker's request", func() bool { return len(e.requests(workerMark)) == 1 })
+	waitUntil(t, "the agent's request", func() bool { return len(e.requests(agentMark)) == 1 })
 
 	_, err := e.c.call("physics.run", map[string]any{"spec": e.spec()})
 	if err == nil || err.Code != -32013 || !strings.Contains(err.Message, id) {
@@ -799,12 +799,12 @@ func TestPhysicsOneRunAtATimeAndInterrupted(t *testing.T) {
 	}
 	e.c.ok("physics.resume", map[string]any{"run": id})
 	r = e.final(id)
-	if str(r, "state") != "passed" || r["worker_session"] != w["worker_session"] {
+	if str(r, "state") != "passed" || r["agent_session"] != w["agent_session"] {
 		t.Fatalf("after resume: %v", r)
 	}
-	wr := e.requests(workerMark)
+	wr := e.requests(agentMark)
 	if len(wr) != 3 {
-		t.Fatalf("worker requests %v", wr)
+		t.Fatalf("agent requests %v", wr)
 	}
 	if got := e.lastContent(wr[1]); got != "The run was interrupted; carry on where you left off." {
 		t.Errorf("the resume message: %q", got)
@@ -851,8 +851,8 @@ func TestPhysicsInterruptedDuringAReviewRepeatsIt(t *testing.T) {
 	if first != again || !strings.HasPrefix(again, "Review of work session 1 of at most 8.") {
 		t.Errorf("the review was not repeated:\n%q\n%q", first, again)
 	}
-	if wr := e.requests(workerMark); len(wr) != 2 {
-		t.Errorf("worker requests %v: the work session was not repeated", wr)
+	if wr := e.requests(agentMark); len(wr) != 2 {
+		t.Errorf("agent requests %v: the work session was not repeated", wr)
 	}
 }
 
@@ -862,7 +862,7 @@ func TestPhysicsStop(t *testing.T) {
 	)
 	w := e.start(e.spec(), nil)
 	id := str(w, "id")
-	waitUntil(t, "the worker's request", func() bool { return len(e.requests(workerMark)) == 1 })
+	waitUntil(t, "the agent's request", func() bool { return len(e.requests(agentMark)) == 1 })
 	r := e.c.ok("physics.stop", map[string]any{"run": id})
 	if str(r, "state") != "stopped" {
 		t.Fatalf("stop: %v", r)
@@ -885,7 +885,7 @@ func TestPhysicsStopOfAnInterruptedRun(t *testing.T) {
 	)
 	w := e.start(e.spec(), nil)
 	id := str(w, "id")
-	waitUntil(t, "the worker's request", func() bool { return len(e.requests(workerMark)) == 1 })
+	waitUntil(t, "the agent's request", func() bool { return len(e.requests(agentMark)) == 1 })
 	e.h.restart()
 	e.c = e.h.dial()
 	if str(e.run(id), "state") != "interrupted" {
@@ -905,8 +905,8 @@ func TestPhysicsSessionsAreViewedNotDriven(t *testing.T) {
 		wt(fakellm.Turn{Hang: true}),
 	)
 	w := e.start(e.spec(), nil)
-	waitUntil(t, "the worker's request", func() bool { return len(e.requests(workerMark)) == 1 })
-	for _, sid := range []string{str(w, "worker_session"), str(w, "manager_session")} {
+	waitUntil(t, "the agent's request", func() bool { return len(e.requests(agentMark)) == 1 })
+	for _, sid := range []string{str(w, "agent_session"), str(w, "manager_session")} {
 		e.c.fails("session.attach", map[string]any{"session": sid, "as": "driver"}, -32010)
 		res := e.c.ok("session.attach", map[string]any{"session": sid, "as": "viewer"})
 		if str(res, "role") != "viewer" || str(obj(res, "session"), "kind") != "physics" {
@@ -916,7 +916,7 @@ func TestPhysicsSessionsAreViewedNotDriven(t *testing.T) {
 		e.c.fails("turn.interrupt", map[string]any{"session": sid}, -32010)
 	}
 	// Not in the session lists the terminal shows.
-	for _, kinds := range [][]string{nil, {"interactive", "worker"}, {"interactive", "worker", "oneshot", "cron", "chat", "child"}} {
+	for _, kinds := range [][]string{nil, {"interactive", "agent"}, {"interactive", "agent", "oneshot", "cron", "chat", "child"}} {
 		params := map[string]any{"limit": 100}
 		if kinds != nil {
 			params["kinds"] = kinds
@@ -927,12 +927,12 @@ func TestPhysicsSessionsAreViewedNotDriven(t *testing.T) {
 			}
 		}
 	}
-	// The viewer sees the worker's turn live.
+	// The viewer sees the agent's turn live.
 	e.c.ok("physics.stop", map[string]any{"run": str(w, "id")})
 }
 
 func TestPhysicsLogsAndEventLogWithTheSandbox(t *testing.T) {
-	// The worker runs a command in the sandbox: logs/session-N.md lists it
+	// The agent runs a command in the sandbox: logs/session-N.md lists it
 	// with its exit code and the start and end of its output, and EVENT_LOG
 	// records the call with the exit code.
 	cmd := `i=1; while [ $i -le 100 ]; do echo line$i; i=$((i+1)); done; pwd; (exit 3)`
@@ -962,7 +962,7 @@ func TestPhysicsLogsAndEventLogWithTheSandbox(t *testing.T) {
 		_ = json.Unmarshal([]byte(line), &ev)
 		if ev["kind"] == "tool_call" && ev["tool"] == "Bash" {
 			sawTerminal = true
-			if ev["exit_code"] != float64(3) || ev["agent"] != "worker" || ev["session"] != float64(1) {
+			if ev["exit_code"] != float64(3) || ev["agent"] != "agent" || ev["session"] != float64(1) {
 				t.Errorf("Bash tool_call: %s", line)
 			}
 		}
@@ -993,7 +993,7 @@ func TestPhysicsLogClipsLongOutput(t *testing.T) {
 }
 
 // plant runs f on the run directory (found under the workspace root) at the
-// moment the fake builds a worker's tool call, i.e. while the worker works.
+// moment the fake builds an agent's tool call, i.e. while the agent works.
 func (e *physEnv) plant(f func(dir string)) func() string {
 	return func() string {
 		ents, _ := os.ReadDir(e.root)
@@ -1018,7 +1018,7 @@ func outsideDir(t *testing.T) (dir, file string) {
 }
 
 func TestPhysicsDaemonWritesStayBeneathTheRunDirectory(t *testing.T) {
-	// While the worker works it replaces EVENT_LOG.jsonl, REVIEWS.md,
+	// While the agent works it replaces EVENT_LOG.jsonl, REVIEWS.md,
 	// FORMAL_EVAL.md and logs/ with symlinks to outside the run directory.
 	// The daemon's writes are refused (they land nowhere outside), the run
 	// still finishes and is scored.
@@ -1175,7 +1175,7 @@ func TestPhysicsDataIsReadableAtTheNamedAndTheResolvedPath(t *testing.T) {
 	spec := strings.Replace(e.spec(), filepath.Join(e.dataDir, "events.root"), link, 1)
 	w := e.start(spec, nil)
 	e.final(str(w, "id"))
-	wr := e.requests(workerMark)
+	wr := e.requests(agentMark)
 	res := e.toolResults(wr[1])
 	if strings.Count(res["w1"], "DATA") != 2 || strings.Count(res["w1"], "rc=1") != 2 {
 		t.Errorf("Bash at both paths: %q", res["w1"])
@@ -1195,7 +1195,7 @@ func TestPhysicsDataIsReadableAtTheNamedAndTheResolvedPath(t *testing.T) {
 	}
 	// The prompt names the data as the spec does.
 	if sys := string(e.fake.Messages(wr[0])[0]); !strings.Contains(sys, "mounted read-only at "+link+",") {
-		t.Errorf("the worker prompt does not name %s", link)
+		t.Errorf("the agent prompt does not name %s", link)
 	}
 }
 

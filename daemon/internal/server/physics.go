@@ -36,7 +36,7 @@ const (
 var modelSlugRe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // physicsDir is where the specs, git directories and run logs live: never
-// inside a run directory, which the sandboxed worker can write.
+// inside a run directory, which the sandboxed agent can write.
 func (s *Server) physicsDir() string { return filepath.Join(s.opt.Home, "physics") }
 
 func (s *Server) physicsLimits(p runParams) physics.Limits {
@@ -155,7 +155,7 @@ func physErr(err error) *rpcError {
 func runObj(r store.PhysicsRun) map[string]any {
 	o := map[string]any{
 		"id": r.ID, "name": r.Name, "dir": r.RunDir, "state": r.State, "sessions_done": r.SessionsDone, "tokens": r.Tokens,
-		"worker_session": r.Worker, "manager_session": r.Manager, "worker_model": r.WorkerModel, "manager_model": r.ManagerModel,
+		"agent_session": r.Agent, "manager_session": r.Manager, "agent_model": r.AgentModel, "manager_model": r.ManagerModel,
 		"started": r.Started.Format(time.RFC3339),
 	}
 	if !r.Ended.IsZero() {
@@ -196,7 +196,7 @@ func (s *Server) physicsRecover() {
 // and the two sessions, and starts the controller.
 func (s *Server) physicsStart(p runParams) (store.PhysicsRun, error) {
 	if s.cfg.Physics.Python == "" {
-		return store.PhysicsRun{}, badRunError{"physics.python is not set, so there is no runtime for the worker's commands"}
+		return store.PhysicsRun{}, badRunError{"physics.python is not set, so there is no runtime for the agent's commands"}
 	}
 	runtime := filepath.Dir(s.cfg.Physics.Python)
 	if fi, err := os.Stat(runtime); err != nil || !fi.IsDir() {
@@ -206,9 +206,9 @@ func (s *Server) physicsStart(p runParams) (store.PhysicsRun, error) {
 	if err != nil {
 		return store.PhysicsRun{}, badRunError{err.Error()}
 	}
-	worker := firstNonEmpty(p.Model, s.cfg.Physics.Model, s.cfg.Model.Default)
-	manager := firstNonEmpty(p.ManagerModel, s.cfg.Physics.ManagerModel, worker)
-	for _, m := range []string{worker, manager} {
+	agent := firstNonEmpty(p.Model, s.cfg.Physics.Model, s.cfg.Model.Default)
+	manager := firstNonEmpty(p.ManagerModel, s.cfg.Physics.ManagerModel, agent)
+	for _, m := range []string{agent, manager} {
 		if _, err := s.cfg.Endpoint(m); err != nil {
 			return store.PhysicsRun{}, badRunError{fmt.Sprintf("model %q: %v", m, err)}
 		}
@@ -222,7 +222,7 @@ func (s *Server) physicsStart(p runParams) (store.PhysicsRun, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return store.PhysicsRun{}, err
 	}
-	base := time.Now().Format("20060102_150405") + "_" + spec.Name + "_" + modelSlugRe.ReplaceAllString(worker, "-")
+	base := time.Now().Format("20060102_150405") + "_" + spec.Name + "_" + modelSlugRe.ReplaceAllString(agent, "-")
 	r := &physRun{s: s, spec: spec, specText: p.Spec, lim: lim, watchers: map[*conn]bool{}, done: make(chan struct{})}
 
 	s.physMu.Lock()
@@ -250,7 +250,7 @@ func (s *Server) physicsStart(p runParams) (store.PhysicsRun, error) {
 	s.physActive = r
 	s.physMu.Unlock()
 
-	rec, err := s.physicsSetup(r, dir, worker, manager)
+	rec, err := s.physicsSetup(r, dir, agent, manager)
 	if err == nil {
 		r.init(rec)
 		err = s.st.CreatePhysicsRun(s.base, rec)
@@ -277,7 +277,7 @@ func firstNonEmpty(v ...string) string {
 }
 
 // physicsSetup writes the run's files, its spec and its sessions.
-func (s *Server) physicsSetup(r *physRun, dir, worker, manager string) (store.PhysicsRun, error) {
+func (s *Server) physicsSetup(r *physRun, dir, agent, manager string) (store.PhysicsRun, error) {
 	ctx := s.base
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
@@ -308,7 +308,7 @@ func (s *Server) physicsSetup(r *physRun, dir, worker, manager string) (store.Ph
 		}
 	}
 	cfgJSON, _ := json.MarshalIndent(map[string]any{
-		"name": r.spec.Name, "data": r.spec.Data, "worker_model": worker, "manager_model": manager, "limits": r.lim,
+		"name": r.spec.Name, "data": r.spec.Data, "agent_model": agent, "manager_model": manager, "limits": r.lim,
 	}, "", "  ")
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), append(cfgJSON, '\n'), 0o644); err != nil {
 		return store.PhysicsRun{}, err
@@ -332,7 +332,7 @@ func (s *Server) physicsSetup(r *physRun, dir, worker, manager string) (store.Ph
 	if len(data) == 0 {
 		data = []string{"(no data paths)"}
 	}
-	wid, err := mk("worker", worker, physics.WorkerPrompt(dir, data, keys))
+	wid, err := mk("agent", agent, physics.AgentPrompt(dir, data, keys))
 	if err != nil {
 		return store.PhysicsRun{}, err
 	}
@@ -342,8 +342,8 @@ func (s *Server) physicsSetup(r *physRun, dir, worker, manager string) (store.Ph
 	}
 	limits, _ := json.Marshal(r.lim)
 	rec := store.PhysicsRun{
-		ID: r.id, Name: r.spec.Name, SpecPath: specPath, RunDir: dir, Worker: wid, Manager: mid, State: "working",
-		WorkerModel: worker, ManagerModel: manager, Limits: string(limits), Started: time.Now(),
+		ID: r.id, Name: r.spec.Name, SpecPath: specPath, RunDir: dir, Agent: wid, Manager: mid, State: "working",
+		AgentModel: agent, ManagerModel: manager, Limits: string(limits), Started: time.Now(),
 		NextMessage: physics.BeginMessage(problemMD),
 	}
 	return rec, nil
@@ -451,7 +451,7 @@ func (s *Server) physicsWatch(c *conn, rec store.PhysicsRun) (any, *rpcError) {
 
 // ---- the sessions' runners ----
 
-// physicsRunner turns a session runner into a physics session's: the worker
+// physicsRunner turns a session runner into a physics session's: the agent
 // sandboxed in its run directory, the manager reading it and nothing else.
 // Neither has memory, recall, web, MCP, a questioner or an approver.
 func (s *Server) physicsRunner(r *agent.Runner, rec store.Session) error {
@@ -466,7 +466,7 @@ func (s *Server) physicsRunner(r *agent.Runner, rec store.Session) error {
 	if s.cfg.Physics.MaxSteps > 0 {
 		r.MaxSteps = s.cfg.Physics.MaxSteps
 	}
-	if rec.Agent == "worker" {
+	if rec.Agent == "agent" {
 		var data []string
 		if text, err := os.ReadFile(run.SpecPath); err == nil {
 			data = specData(string(text))
@@ -476,7 +476,7 @@ func (s *Server) physicsRunner(r *agent.Runner, rec store.Session) error {
 		}
 		return nil
 	}
-	// The manager reads through the same confined opener as the worker, from a
+	// The manager reads through the same confined opener as the agent, from a
 	// sandbox with the run directory bound read-only and nothing writable.
 	r.Tools = s.reg.Only("Read", "Glob", "Grep").With(reviewTool{srv: s, run: run.ID})
 	r.Sandbox = &sandbox.Policy{

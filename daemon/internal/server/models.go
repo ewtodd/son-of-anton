@@ -316,14 +316,14 @@ func windowText(n int) string {
 	return ""
 }
 
-// workerModels are the models a chat may hand a worker: what the provider
+// agentModels are the models a chat may hand an agent: what the provider
 // lists as live now (maitred's status "serving"; an entry without a status
 // counts as live), less relay.hidden_models, sorted. nil when the list cannot
 // be fetched. It reads /models directly — not through the catalog — because
 // the catalog stops refreshing an endpoint that reports no statuses, and the
 // models note must keep following the listing. A failed fetch is remembered
 // in metaFail, so a chat turn during an outage does not each pay the timeout.
-func (s *Server) workerModels() []string {
+func (s *Server) agentModels() []string {
 	names, _ := s.liveModels(true)
 	return names
 }
@@ -355,7 +355,7 @@ func (s *Server) liveModels(withoutHidden bool) (names []string, ok bool) {
 	}
 	s.refreshMeta(ep, infos)
 	for _, info := range infos {
-		if info.ID == "" || (info.Status != "" && info.Status != "serving") || (withoutHidden && s.cfg.WorkerModelHidden(info.ID)) {
+		if info.ID == "" || (info.Status != "" && info.Status != "serving") || (withoutHidden && s.cfg.AgentModelHidden(info.ID)) {
 			continue
 		}
 		names = append(names, info.ID)
@@ -364,11 +364,11 @@ func (s *Server) liveModels(withoutHidden bool) (names []string, ok bool) {
 	return names, true
 }
 
-// modelsNoteText lists the models a worker may be set to, for a chat's
+// modelsNoteText lists the models an agent may be set to, for a chat's
 // fiona: every name, its description and window, and the default. "" when
 // there is no name at all.
 func (s *Server) modelsNoteText() string {
-	names := s.workerModels()
+	names := s.agentModels()
 	if len(names) == 0 {
 		return ""
 	}
@@ -415,13 +415,13 @@ func (s *Server) modelsNote(stamp string) string {
 	return note
 }
 
-// workerDefault is the model "default" means to a worker: relay.default_model
+// agentDefault is the model "default" means to an agent: relay.default_model
 // when set, else model.default. The owner sets it, so hidden_models does not
 // apply; but when the provider lists its live models and it is not among them
-// the send fails, rather than a worker starting on a model that is down (or
+// the send fails, rather than an agent starting on a model that is down (or
 // misspelled) and being served by a fallback. An unreachable list is not
 // held against it.
-func (s *Server) workerDefault() (string, error) {
+func (s *Server) agentDefault() (string, error) {
 	d := s.cfg.Relay.DefaultModel
 	if d == "" {
 		return s.cfg.Model.Default, nil
@@ -437,30 +437,31 @@ func (s *Server) workerDefault() (string, error) {
 	return d, nil
 }
 
-// defaultNote is the models note's default clause: the workers' default
+// defaultNote is the models note's default clause: the agents' default
 // when relay.default_model is set, else the instance's model.
 func (s *Server) defaultNote() string {
 	if d := s.cfg.Relay.DefaultModel; d != "" {
-		return "default, which a new worker also starts on when none is named, is " + d
+		return "default, which a new agent also starts on when none is named, is " + d
 	}
 	return "default is " + s.cfg.Model.Default
 }
 
-// workerModel resolves the model a relay send asks for: "default" is
-// relay.default_model, else model.default; a name not offered to workers (not live, hidden by
-// relay.hidden_models, or unknown) is an error listing those that are.
-func (s *Server) workerModel(name string) (string, error) {
+// agentModel resolves the model a relay send or /model asks for: "default" is
+// relay.default_model, else model.default; a name not offered to agents (not
+// live, hidden by relay.hidden_models, or unknown) is an error listing those
+// that are.
+func (s *Server) agentModel(name string) (string, error) {
 	if name == "default" {
-		return s.workerDefault()
+		return s.agentDefault()
 	}
-	names := s.workerModels()
+	names := s.agentModels()
 	for _, n := range names {
 		if n == name {
 			return name, nil
 		}
 	}
 	if len(names) == 0 {
-		return "", fmt.Errorf("unknown model %s; no model can be offered to workers right now (leave model out, or use default)", name)
+		return "", fmt.Errorf("unknown model %s; no model can be offered to agents right now (leave model out, or use default)", name)
 	}
 	return "", fmt.Errorf("unknown model %s; known: %s", name, strings.Join(names, ", "))
 }

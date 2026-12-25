@@ -77,7 +77,7 @@ func TestViewListsAndShows(t *testing.T) {
 	stamp := func(d time.Duration) string { return at.Add(d).Local().Format("2006-01-02 15:04:05") }
 	calls, _ := json.Marshal([]map[string]any{{"id": "c1", "type": "function",
 		"function": map[string]any{"name": "terminal", "arguments": `{"command":"ls"}`}}})
-	worker := session(t, h, store.Session{Kind: "interactive", Title: "list the files", Cwd: "/srv/shop"},
+	agent := session(t, h, store.Session{Kind: "interactive", Title: "list the files", Cwd: "/srv/shop"},
 		store.Message{Role: "user", Content: "list the files", TS: at},
 		store.Message{Role: "assistant", Content: "I'll look.", Reasoning: "private thoughts", ToolCalls: calls, TS: at.Add(time.Second)},
 		store.Message{Role: "tool", Content: "a.txt\nb.txt", ToolCallID: "c1", ToolName: "terminal", TS: at.Add(2 * time.Second)},
@@ -89,20 +89,20 @@ func TestViewListsAndShows(t *testing.T) {
 		store.Message{Role: "user", Content: "a private message", TS: at})
 
 	r := cli(t, t.TempDir(), "", nil, "view", "--socket", sock)
-	if r.code != 0 || !strings.Contains(r.out, worker+"  interactive  idle  ") || !strings.Contains(r.out, "list the files") ||
+	if r.code != 0 || !strings.Contains(r.out, agent+"  interactive  idle  ") || !strings.Contains(r.out, "list the files") ||
 		strings.Contains(r.out, job) || strings.Contains(r.out, chat) {
-		t.Fatalf("view lists workers: %d %q %q", r.code, r.out, r.errOut)
+		t.Fatalf("view lists agents: %d %q %q", r.code, r.out, r.errOut)
 	}
 	if r2 := cli(t, t.TempDir(), "", nil, "view", "--socket", sock, "list"); r2.out != r.out {
 		t.Fatalf("view list = %q, want %q", r2.out, r.out)
 	}
 	r = cli(t, t.TempDir(), "", nil, "view", "--socket", sock, "--all")
-	if r.code != 0 || !strings.Contains(r.out, worker) || !strings.Contains(r.out, job+"  cron  ") || strings.Contains(r.out, chat) ||
+	if r.code != 0 || !strings.Contains(r.out, agent) || !strings.Contains(r.out, job+"  cron  ") || strings.Contains(r.out, chat) ||
 		strings.Contains(r.out, "a private chat") {
 		t.Fatalf("view --all: %d %q %q", r.code, r.out, r.errOut)
 	}
 
-	r = cli(t, t.TempDir(), "", nil, "view", "--socket", sock, "show", worker)
+	r = cli(t, t.TempDir(), "", nil, "view", "--socket", sock, "show", agent)
 	want := "[user " + stamp(0) + "]\nlist the files\n\n" +
 		"[assistant " + stamp(time.Second) + "]\nI'll look.\n-> terminal {\"command\":\"ls\"}\n\n" +
 		"[tool terminal]\na.txt\nb.txt\n\n" +

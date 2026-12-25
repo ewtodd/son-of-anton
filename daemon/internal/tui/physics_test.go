@@ -34,8 +34,8 @@ func TestAPhysicsSessionIsResumedAsAViewer(t *testing.T) {
 	defer c.Close()
 	spec := fmt.Sprintf("name = \"peak\"\nproblem = \"Report centroid.\"\ndata = [%q]\n[[checks]]\nid = \"c\"\nkey = \"centroid\"\nexpected = 1\ntolerance = 0.1\n", filepath.Join(data, "d.root"))
 	var run struct {
-		ID     string `json:"id"`
-		Worker string `json:"worker_session"`
+		ID    string `json:"id"`
+		Agent string `json:"agent_session"`
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -44,13 +44,13 @@ func TestAPhysicsSessionIsResumedAsAViewer(t *testing.T) {
 	}
 	defer c.Call(ctx, "physics.stop", map[string]any{"run": run.ID}, nil)
 
-	a := open(t, d, tui.Options{Resume: run.Worker})
-	if a.Session() != run.Worker {
-		t.Fatalf("the TUI is on %q, want %q", a.Session(), run.Worker)
+	a := open(t, d, tui.Options{Resume: run.Agent})
+	if a.Session() != run.Agent {
+		t.Fatalf("the TUI is on %q, want %q", a.Session(), run.Agent)
 	}
 	waitScreen(t, a, "Begin.")
 	if !strings.Contains(a.Screen(), "Begin.") {
-		t.Fatal("the worker's transcript is not shown")
+		t.Fatal("the agent's transcript is not shown")
 	}
 	waitScreen(t, a, "ctrl+c interrupt")
 	send(a, ":q") // a viewer leaves without being asked: the turn is not its to decide

@@ -19,7 +19,7 @@ func TestAChatTakesOnAndLetsGoOfASession(t *testing.T) {
 	}
 	queued := func() []string {
 		t.Helper()
-		ids, err := st.QueuedWorkers(ctx)
+		ids, err := st.QueuedAgents(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,12 +48,12 @@ func TestAChatTakesOnAndLetsGoOfASession(t *testing.T) {
 	}
 }
 
-// Sessions stored while a worker was a kind of its own become plain sessions
+// Sessions stored while an agent was a kind of its own become plain sessions
 // that keep their owner, and nothing else about any session changes.
-func TestWorkersBecomeSessionsWithAnOwner(t *testing.T) {
+func TestOldWorkersBecomeSessionsWithAnOwner(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "soa-d.db")
 	st := open(t, path)
-	worker, _ := st.CreateSession(ctx, store.Session{Kind: "interactive", Owner: "signal:g", Title: "A worker"})
+	agent, _ := st.CreateSession(ctx, store.Session{Kind: "interactive", Owner: "signal:g", Title: "An agent"})
 	chat, _ := st.CreateSession(ctx, store.Session{Kind: "chat", Scope: "gateway", Chat: "signal:g"})
 	st.Close()
 
@@ -64,10 +64,13 @@ func TestWorkersBecomeSessionsWithAnOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	downgrades := []string{
-		`UPDATE sessions SET kind = 'worker' WHERE id = '` + worker.ID + `'`,
+		`UPDATE sessions SET kind = 'worker' WHERE id = '` + agent.ID + `'`,
 		`UPDATE schema_version SET version = 16`,
 		`DROP TABLE IF EXISTS media`,
 		`DROP TABLE IF EXISTS read_stamps`,
+		`DROP TABLE IF EXISTS chat_modes`,
+		`ALTER TABLE physics_runs RENAME COLUMN agent_session TO worker_session`,
+		`ALTER TABLE physics_runs RENAME COLUMN agent_model TO worker_model`,
 		`ALTER TABLE messages DROP COLUMN images`,
 		`ALTER TABLE queue DROP COLUMN images`,
 		`ALTER TABLE queue DROP COLUMN senders`,
@@ -81,12 +84,12 @@ func TestWorkersBecomeSessionsWithAnOwner(t *testing.T) {
 	db.Close()
 
 	st = open(t, path)
-	if v, err := st.SchemaVersion(); err != nil || v != 21 {
+	if v, err := st.SchemaVersion(); err != nil || v != 22 {
 		t.Fatalf("schema version %d, %v", v, err)
 	}
-	got, err := st.Session(ctx, worker.ID)
-	if err != nil || got.Kind != "interactive" || got.Owner != "signal:g" || got.Title != "A worker" {
-		t.Fatalf("the worker = %+v, %v", got, err)
+	got, err := st.Session(ctx, agent.ID)
+	if err != nil || got.Kind != "interactive" || got.Owner != "signal:g" || got.Title != "An agent" {
+		t.Fatalf("the agent = %+v, %v", got, err)
 	}
 	if got, err := st.Session(ctx, chat.ID); err != nil || got.Kind != "chat" {
 		t.Fatalf("the chat = %+v, %v", got, err)

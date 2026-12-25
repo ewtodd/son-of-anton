@@ -1,6 +1,6 @@
 package server_test
 
-// Phase 13: fiona sends a worker's report to the chat as a PDF
+// Phase 13: fiona sends an agent's report to the chat as a PDF
 // (daemon/phases/13-reports.md).
 
 import (
@@ -15,21 +15,20 @@ import (
 	"github.com/ewtodd/son-of-anton/daemon/internal/signalfake"
 )
 
-func TestFionaSendsAWorkersReport(t *testing.T) {
+func TestFionaSendsAnAgentsReport(t *testing.T) {
 	dir := t.TempDir()
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "fix the build"})}},
 		fakellm.Turn{When: asFiona, Content: "On it."},
-		fakellm.Turn{When: asWorker, ToolCalls: []fakellm.ToolCall{bashCall("c1", "echo compiled-ok")}},
-		fakellm.Turn{When: asWorker, Content: "build fixed: a missing import"},
-		fakellm.Turn{When: "build fixed: a missing import", Content: "The build is fixed."},
+		fakellm.Turn{When: asAgent, ToolCalls: []fakellm.ToolCall{bashCall("c1", "echo compiled-ok")}},
+		fakellm.Turn{When: asAgent, Content: "build fixed: a missing import"},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r2", map[string]any{"action": "report"})}},
 		fakellm.Turn{When: asFiona, Content: "Here is the report."},
 	)
 	r := newChatRig(t, fake, "")
 	r.say("please fix the build")
 	r.reply(sigGroup, "On it.")
-	r.reply(sigGroup, "The build is fixed.")
+	r.replyLike(sigGroup, "[agent ", "finished]", "build fixed: a missing import")
 	r.say("send me a report of that")
 	r.reply(sigGroup, "Here is the report.")
 
@@ -78,31 +77,30 @@ func TestFionaSendsAWorkersReport(t *testing.T) {
 	}
 }
 
-func TestARelayReportIsOnlyOfTheChatsWorkers(t *testing.T) {
+func TestARelayReportIsOnlyOfTheChatsAgents(t *testing.T) {
 	dir := t.TempDir()
-	var aWorker string
+	var aAgent string
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "chat A's job"})}},
 		fakellm.Turn{When: asFiona, Content: "A started."},
-		fakellm.Turn{When: asWorker, Content: "A done"},
-		fakellm.Turn{When: "A done", Content: "A finished."},
+		fakellm.Turn{When: asAgent, Content: "A done"},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{
-			{ID: "r2", Name: "relay", ArgumentsFunc: func() string { return `{"action":"report","session":"` + aWorker + `"}` }},
+			{ID: "r2", Name: "relay", ArgumentsFunc: func() string { return `{"action":"report","session":"` + aAgent + `"}` }},
 			relayCall("r3", map[string]any{"action": "report"}),
 		}},
 		fakellm.Turn{When: asFiona, Content: "B refused."},
 	)
 	r := newChatRig(t, fake, "")
 	r.sayIn(sigGroup, "start A's job")
-	r.reply(sigGroup, "A finished.")
-	aWorker = toolResult(t, fake, "r1")["worker"].(string)
-	r.sayIn(sigGroup2, "report on A's worker")
+	r.replyLike(sigGroup, "[agent ", "finished]", "A done")
+	aAgent = toolResult(t, fake, "r1")["agent"].(string)
+	r.sayIn(sigGroup2, "report on A's agent")
 	r.reply(sigGroup2, "B refused.")
-	if res := toolResult(t, fake, "r2"); res["success"] != false || res["error"] != "no worker "+aWorker+" for this chat" {
-		t.Fatalf("chat B's report of chat A's worker: %v", res)
+	if res := toolResult(t, fake, "r2"); res["success"] != false || res["error"] != "no agent "+aAgent+" for this chat" {
+		t.Fatalf("chat B's report of chat A's agent: %v", res)
 	}
-	if res := toolResult(t, fake, "r3"); res["success"] != false || !strings.HasPrefix(str(res, "error"), "no worker is bound to this chat") {
-		t.Fatalf("a report with no worker bound: %v", res)
+	if res := toolResult(t, fake, "r3"); res["success"] != false || !strings.HasPrefix(str(res, "error"), "no agent is bound to this chat") {
+		t.Fatalf("a report with no agent bound: %v", res)
 	}
 	for _, m := range r.sig.Sends() {
 		if len(m.Attachments) > 0 {

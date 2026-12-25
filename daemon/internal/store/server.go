@@ -414,7 +414,7 @@ func (s *Store) SetChatSession(ctx context.Context, chat, id string) error {
 	return err
 }
 
-// RelayBinding is the worker a chat last started or sent to, ErrNotFound when
+// RelayBinding is the agent a chat last started or sent to, ErrNotFound when
 // the chat has none.
 func (s *Store) RelayBinding(ctx context.Context, chat string) (string, error) {
 	var id string
@@ -425,7 +425,7 @@ func (s *Store) RelayBinding(ctx context.Context, chat string) (string, error) {
 	return id, err
 }
 
-// SetRelayBinding binds the chat to a worker; an empty id unbinds it.
+// SetRelayBinding binds the chat to an agent; an empty id unbinds it.
 func (s *Store) SetRelayBinding(ctx context.Context, chat, id string) error {
 	if id == "" {
 		_, err := s.db.ExecContext(ctx, `DELETE FROM relay_bindings WHERE chat = ?`, chat)
@@ -437,6 +437,29 @@ func (s *Store) SetRelayBinding(ctx context.Context, chat, id string) error {
 	return err
 }
 
+// ChatMode is the chat's mode: "agents" when its messages go to the bound
+// agent, "" (fiona) when they go to its chat session.
+func (s *Store) ChatMode(ctx context.Context, chat string) (string, error) {
+	var mode string
+	err := s.db.QueryRowContext(ctx, `SELECT mode FROM chat_modes WHERE chat = ?`, chat).Scan(&mode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return mode, err
+}
+
+// SetChatMode stores the chat's mode; "fiona" or "" clears it.
+func (s *Store) SetChatMode(ctx context.Context, chat, mode string) error {
+	if mode == "" || mode == "fiona" {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM chat_modes WHERE chat = ?`, chat)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO chat_modes (chat, mode) VALUES (?, ?)
+		 ON CONFLICT(chat) DO UPDATE SET mode = excluded.mode`, chat, mode)
+	return err
+}
+
 // SetOwner records the chat that drives a session when no terminal does; an
 // empty chat clears it. It clears the requester too: those were people of
 // the chat that owned it before.
@@ -445,7 +468,7 @@ func (s *Store) SetOwner(ctx context.Context, id, chat string) error {
 	return err
 }
 
-// SetRequester records whom a worker works for: the people of its owning
+// SetRequester records whom an agent works for: the people of its owning
 // chat whose relay send last fed it (nil clears it).
 func (s *Store) SetRequester(ctx context.Context, id string, who []string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET requester = ? WHERE id = ?`, marshalNames(who), id)
@@ -463,8 +486,38 @@ func (s *Store) Requester(ctx context.Context, id string) ([]string, error) {
 	return unmarshalNames(who.String), err
 }
 
-// QueuedWorkers lists the sessions a chat owns that have queued messages.
-func (s *Store) QueuedWorkers(ctx context.Context) ([]string, error) {
+// OwnedSessions lists the interactive sessions a chat owns, whether or not a
+// turn has landed in them yet (a just-started agent has no messages).
+func (s *Store) OwnedSessions(ctx context.Context, owner string) ([]Session, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM sessions WHERE kind = 'interactive' AND owner = ? AND parent_id IS NULL ORDER BY created DESC`, owner)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	out := make([]Session, 0, len(ids))
+	for _, id := range ids {
+		if w, err := s.Session(ctx, id); err == nil {
+			out = append(out, w)
+		}
+	}
+	return out, nil
+}
+
+// QueuedAgents lists the sessions a chat owns that have queued messages.
+func (s *Store) QueuedAgents(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT DISTINCT q.session_id FROM queue q JOIN sessions s ON s.id = q.session_id
 		 WHERE s.kind = 'interactive' AND s.owner IS NOT NULL`)

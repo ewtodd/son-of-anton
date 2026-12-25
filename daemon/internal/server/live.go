@@ -422,8 +422,8 @@ func (l *live) next() {
 	if l.waiting {
 		return
 	}
-	if l.relayed() && l.driver == nil && !l.srv.inWorkerHours(time.Now()) {
-		return // a worker nobody has picked up starts its queue only within its hours
+	if l.relayed() && l.driver == nil && !l.srv.inAgentHours(time.Now()) {
+		return // an agent nobody has picked up starts its queue only within its hours
 	}
 	items, err := l.srv.st.QueueItems(context.Background(), l.id)
 	if err != nil || len(items) == 0 {
@@ -431,7 +431,7 @@ func (l *live) next() {
 	}
 	// Leading run-of-receipts turns run as one: background completions that
 	// queued while the session was busy ride together, each tagged
-	// "[background receipt]". Chat notices (a takeover, a worker's end) are
+	// "[background receipt]". Chat notices (a takeover, an agent's end) are
 	// conversational events and keep their own turns, ahead of or behind the
 	// receipts; a user or step item still runs alone at its front.
 	take := items[:1]

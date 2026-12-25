@@ -162,7 +162,7 @@ type Server struct {
 	chats         *chatHub        // nil: Signal is off
 	served        sync.Map        // session id -> the model that answered its last reply in this run
 	noted         sync.Map        // chat stamp -> the models note last given to that chat in this run
-	polled        statusSeen      // the last relay status each chat got for each worker, in this run
+	polled        statusSeen      // the last relay status each chat got for each agent, in this run
 	mem           *memory.Store
 	idx           *recall.Index   // nil: recall is off
 	chk           *check.Checker  // nil: the gateway's end-of-turn checker is off
@@ -266,7 +266,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, views ...net.Listen
 	if s.chats != nil {
 		s.chats.start()
 	}
-	s.watchWorkerHours()
+	s.watchAgentHours()
 	closeAll := func() {
 		_ = ln.Close()
 		for _, v := range views {
@@ -536,7 +536,7 @@ func (s *Server) load(ctx context.Context, id string) (*live, error) {
 	}
 	if rec.Kind == "interactive" && rec.Owner != "" {
 		if s.chats != nil {
-			l.chat = &workerLink{cs: s.chats.state(rec.Owner), l: l}
+			l.chat = &agentLink{cs: s.chats.state(rec.Owner), l: l}
 		}
 		l.waiting = false
 	}

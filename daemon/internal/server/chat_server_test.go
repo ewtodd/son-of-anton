@@ -250,7 +250,7 @@ func TestCommandsNeverReachTheModel(t *testing.T) {
 	fake := fakellm.New(t, fakellm.Turn{Content: "checking"})
 	r := newChatRig(t, fake, "")
 	r.say("/frobnicate")
-	r.reply(sigGroup, "/frobnicate is not a command here. Available: /new, /stop, /status, /model, /sendnow, /sendall, /approve, /deny, /image.")
+	r.reply(sigGroup, "/frobnicate is not a command here. Available: /new, /stop, /status, /model, /sendnow, /sendall, /approve, /deny, /image, /fiona, /agents.")
 	r.say("/sendnow")
 	r.reply(sigGroup, "No turn is in progress.")
 	r.say("/sendall")

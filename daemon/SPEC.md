@@ -71,13 +71,13 @@ session the daemon owns. Kinds:
 | `cron` | the scheduler | nobody (runs its prompt) |
 | `oneshot` | `son-of-anton -q` / `-z` | the invoking client |
 
-A **worker** is not a kind (owner, 2026-11-05). It is an `interactive` session
+An **agent** is not a kind (owner, 2026-11-05). It is an `interactive` session
 with no terminal attached and a chat as its `Owner`, headless until a terminal
 attaches and no different from one that started in a terminal.
 
 A session has at most one driver and any number of viewers. Attaching a TUI to
 a session as driver is `/resume` or `son-of-anton -r`; it replaces the whole
-relay host/worker, yield, takeover and heartbeat machinery of the Python fork
+relay host/agent, yield, takeover and heartbeat machinery of the Python fork
 (AGENTS.md "The relay"), because no session is ever owned by a separate
 process.
 
@@ -106,12 +106,12 @@ The daemon is the only writer of `state.db`. Clients never open it.
    `phases/15-read-unmentioned.md`): the request joins a run of user rows into
    one user message, a paragraph apart, each keeping its own send time.
 4. **Interrupt is not yield.** Interrupt stops the turn and records it;
-   taking over a worker lets running tools finish, cancels an in-flight model
+   taking over an agent lets running tools finish, cancels an in-flight model
    request without keeping its output, and adds nothing to the transcript.
 5. **Approval boundaries.** A memory rule never changes without the user's
    approval; dangerous commands follow the permission mode; a durable approval
    can be answered from any driver of the session.
-6. **The wall.** A `common` caller (terminal, worker, common cron, their
+6. **The wall.** A `common` caller (terminal, agent, common cron, their
    children) never sees gateway memory, gateway facts, or any Signal
    conversation, by any path: prompt, recall, `session_search`, session lists.
 7. **Secrets.** Redacted before anything is indexed or logged; never written
@@ -263,7 +263,7 @@ adds what is loaded and running to what the store lists.
 
 ### Prompt composition (owner, 2026-11-01)
 
-A delegated run should not carry the user's whole context: a worker the owner
+A delegated run should not carry the user's whole context: an agent the owner
 launches with `-z`, or a subagent, needs its task, not the user's memories.
 The Python fork only has `--ignore-rules`, which drops everything (including
 `AGENTS.md`) at once, and `-z` loads full memory by default.
@@ -307,7 +307,7 @@ images explicitly (section 6), on `supports_vision` models.
 that runs commands on the owner's machines ("never rm user files", "never
 regenerate e-workstation's keys"), not preferences about working with the
 owner. A rule with `delegated = true` is kept in the lean prompts above, so a
-worker carries the guards without the rest of the user's context. Facts and
+agent carries the guards without the rest of the user's context. Facts and
 recall are never part of a lean prompt.
 
 Flags on both `-q` and `-z`: `--system FILE` makes that file, verbatim, the
@@ -488,7 +488,8 @@ matches) and starts the same cooldown.
   request is prefilled on the model that last answered it, if that model
   declares `prefill_only` (`phases/15-read-unmentioned.md`). Control
   messages (`/stop`, `/new`, `/sendnow`, `/sendall`, `/status`, `/approve`,
-  `/deny`, `/image`) bypass the queue.
+  `/deny`, `/image`, `/fiona`, `/agents`) bypass the queue. `/fiona` and
+  `/agents` switch the chat between fiona and its bound agent (see below).
   `/image [WIDTHxHEIGHT] <prompt>` sends the prompt as typed to `[images]`
   and the picture back as an attachment, changing the pictures sent with it
   if any; no model reads it and nothing enters the chat's session
@@ -511,13 +512,15 @@ matches) and starts the same cooldown.
   - what she cannot do: her file tools reach only her notes folder, she runs
     no commands, and WebSearch / WebFetch read the internet, not this
     machine; anything needing a command or a file outside her notes goes to
-    a worker through `relay`;
+    an agent through `relay`;
   - handing work over: the user's own words, then context from her memory or
     notes marked as hers; one request, one send; after a send she ends her
-    turn, since the report arrives as a message starting with "[worker"
-    (2026-11-08: 493 status calls in a row "to wait");
-  - this instance's worker hours, or "any time", and what to tell the user
-    when a send queues;
+    turn, since the agent's result is posted straight to this chat when its
+    turn ends, headed "[agent", not to her (2026-11-08: 493 status calls in a
+    row "to wait");
+  - this instance's agent hours, or "any time", and what to tell the user
+    when a send queues; that the user can also talk to an agent directly
+    with /agents;
   - getting it right: look up how something here works before explaining it
     (cronjob list, relay list, notes), ask when a message could be about more
     than one thing, recheck when told she is wrong and change her answer for
@@ -561,14 +564,36 @@ matches) and starts the same cooldown.
   tool and report to no one; a chat's `cronjob` cannot update a job set up
   outside a chat or `run` it with extra instructions (it can still pause,
   resume, run or remove it).
-- `relay send` creates or feeds a worker (section 3: top-level, terminal
-  scope, `model.default`). Worker hours per instance (ricky and markets 20-7);
-  outside them, or while the worker is busy, the send queues. The `relay`
+- `relay send` creates or feeds an agent (section 3: top-level, terminal
+  scope, `model.default`). Agent hours per instance (ricky and markets 20-7,
+  `[relay] agent_hours`; `worker_hours` is still read as its old name);
+  outside them, or while the agent is busy, the send queues. The `relay`
   result states exactly when it will run ("queued until 20:00", "after the
-  current turn") and that the report arrives in the chat as a message, so she
+  current turn") and that the result arrives in the chat as a message, so she
   ends her turn; fiona passes the when on, and `relay list` and the TUI session
   list show the same status. A TUI `/resume` makes the TUI the session's driver
   and overrides the hours.
+- An agent's turn ends straight in Signal, with no chat model in between: the
+  chat's `agentLink` posts the result as a message of its own, headed
+  `[agent <title> (<id>) finished, for <names>]` (also `failed, for <names>:
+  <error>]` and `was stopped, for <names>]`), or as the plain reply when the
+  chat is in agents mode talking to that agent. Approvals and questions
+  already went straight to the chat.
+- `/agents` puts fiona aside for the chat: plain messages go to the bound
+  agent as a relay send would (with the sender's name, the message time and
+  images), and the bound agent's replies, approvals and questions reach the
+  chat directly; no chat model reads them. `/agents list` numbers the agents
+  the chat can drive (the bound one, the chat's own, and on a single-user
+  instance the terminal sessions, as `relay list`), `/agents use
+  <number|id|title>` binds one, `/agents new <directory>` starts one on
+  `relay.default_model` (refused where a chat-drivable session is running),
+  `/agents status [ref]`, `/agents stop` (queue and turn) and `/agents detach`
+  (unbind, and on a single-user instance clear `Owner`) manage them. `/fiona`
+  goes back to fiona. `/status`, `/model`, `/stop`, `/sendnow` and `/sendall`
+  act on the bound agent in agents mode. The mode lives in `chat_modes` per
+  chat stamp and survives a restart; `/pickup` and `/agents detach` put the
+  chat back in fiona mode. Unmentioned group messages (`read_unmentioned`) are
+  read into the bound agent's session in agents mode, not fiona's.
 - On a single-user instance `relay` drives any session, not just the ones it
   started. `relay list` shows the ten most recent idle ones and every busy one,
   with its cwd, and a send continues the session itself, with its own prompt,
@@ -576,20 +601,26 @@ matches) and starts the same cooldown.
   survives a restart): whenever no terminal drives it, its turns report back,
   its approvals and questions go to the chat, and its queue runs. `relay detach`
   lets it go. The chat and the terminal are one person here, and someone
-  writing from the chat is not at the terminal they left open, so within worker
+  writing from the chat is not at the terminal they left open, so within agent
   hours a send takes any session from an attached terminal, even mid-turn:
   waiting approvals move to the chat, and the TUI closes and prints who took it
   and how to take it back. A turn a terminal runs is not reported. A TUI that
-  loses the driver role to anyone closes the same way. A turn outlives its
-  terminal, so `/quit` asks what becomes of a running one. `/handoff` is the
-  same thing from the terminal's end: it gives the session to the chat used
-  last, tells fiona, and closes the TUI.
+  loses the driver role to anyone closes the same way, except `/handoff`. A
+  turn outlives its terminal, so `/quit` asks what becomes of a running one.
+  `/handoff` is the same thing from the terminal's end: it gives the session
+  to the chat used last, binds it, switches that chat to agents mode with it
+  selected, and leaves the TUI open as a viewer (`role` as viewer, by
+  handoff). Signal then gets the session's approvals, questions and results,
+  so fiona texts the user when it needs them; `/pickup` at the terminal
+  reattaches as driver, clears the chat's binding and on a single-user
+  instance `Owner`, lets the queue wait for the terminal again, and puts the
+  chat back in fiona mode (`session.pickup`).
 - `new_in` is refused while a session the chat may drive has a turn running in
   that directory's workspace (the git root): two agents in one repository undo
   each other's work.
 - A chat's conversation lasts a day (owner, 2026-11-10, instead of compacting
   fiona's long chats sooner). With `[gateway] daily_reset` (default true), the
-  first message, worker report or notice after `daily_reset_hour` (4, local
+  first message or notice after `daily_reset_hour` (4, local
   time) has come round with nothing happening in the chat's session since
   starts a new session, as `/new` would. The old one stays, and that chat's
   `session_search` still finds it. A conversation still going past midnight is
@@ -612,15 +643,15 @@ matches) and starts the same cooldown.
   (queued, `/sendall`, a steer, after the people of the turn it cut off),
   each once, in the order they wrote ("A, B and C"), from each message's
   envelope, never its text. It is stored in api_content like the notes and
-  never shown. A worker that a send from such a turn starts or feeds works
+  never shown. An agent that a send from such a turn starts or feeds works
   for that turn's people, the newest send's (`requester` on its session row,
   so it survives a restart; a send from a chat that does not own it clears
-  it): its notices say `[worker <title> (<id>) finished, for <names>]`
-  (`failed, for <names>: <error>]`, `was stopped, for <names>]`) and their
-  turns end with the cue; its approvals and questions start `Worker <title>
-  (for <names>): `. Other notices get no cue. Why (owner, 2026-11-22): in a
+  it): its result messages say `[agent <title> (<id>) finished, for <names>]`
+  (`failed, for <names>: <error>]`, `was stopped, for <names>]`), and its
+  approvals and questions start `Agent <title> (for <names>): `. A turn in
+  agents mode ends with the cue, as the chat's own would. Why (owner, 2026-11-22): in a
   three-hour, two-person group chat fiona twice answered the wrong person,
-  once right after the other had written, and guessed whom an unnamed worker
+  once right after the other had written, and guessed whom an unnamed agent
   report was for; a small model loses a name given only at the start of a
   long turn text. DMs and per-member sessions are unchanged.
 - End-of-turn checker (`[checker]`, chats only; owner, 2026-11-10). A reply
@@ -734,7 +765,7 @@ serving every instance until the last one migrates.
    `/cancel`, `/sendnow`, `/sendall`, `/perm`, `/compact`).
 3. **Memory, recall, `session_search`, compaction, titles.**
 4. **Subagents** (section 9), daemon and TUI.
-5. **Signal, fiona, relay workers, worker hours.**
+5. **Signal, fiona, relay agents, agent hours.**
 6. **Cron.**
 7. **MCP, LSP, web, vision, execute_code, foreign import.**
 8. **Nix modules, importer, migration** one instance at a time: markets,
@@ -747,7 +778,7 @@ serving every instance until the last one migrates.
 ## 18. Out of scope
 
 `mcp serve`, skills, `/goal`, `/loop`, `/plan`, `/undo`, `/retry`,
-`/background`, `/agents`, `/focus`, `/insights`, `/usage`, `/worktree`,
+`/background`, `/focus`, `/insights`, `/usage`, `/worktree`,
 `delegate_task`, multi-provider catalogs, and every other slash command with no
 measured use. Anything wanted later comes back as a deliberate feature.
 

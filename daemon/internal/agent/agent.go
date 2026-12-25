@@ -134,7 +134,7 @@ type Runner struct {
 	Default   *Fallback
 	OnDeadPin func(old string, def Fallback)
 	// ListNote, when set, returns a note for the turn (the models a chat may
-	// hand a worker), "" for none. It rides the user message like the model note.
+	// hand an agent), "" for none. It rides the user message like the model note.
 	ListNote func() string
 	// ModelNote, when set, returns the model that answered the last reply (""
 	// before any); the turn's context then ends with a line naming it.

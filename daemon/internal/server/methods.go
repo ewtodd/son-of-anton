@@ -73,7 +73,7 @@ func (s *Server) dispatch(c *conn, req *request) (any, *rpcError) {
 	case "physics.run", "physics.list", "physics.watch", "physics.stop", "physics.resume":
 		return s.physicsMethod(c, req, bad)
 	case "turn.send", "turn.interrupt", "queue.steer", "queue.remove", "queue.clear",
-		"approval.answer", "question.answer", "session.set", "command.run", "session.handoff":
+		"approval.answer", "question.answer", "session.set", "command.run", "session.handoff", "session.pickup":
 	default:
 		return nil, errf(codeNoMethod, "unknown method %q", req.Method)
 	}
@@ -221,6 +221,8 @@ func (s *Server) driverMethod(c *conn, l *live, req *request, bad func(error) (a
 		return map[string]any{"interrupted": l.interrupt()}, nil
 	case "session.handoff":
 		return s.handoff(s.base, l)
+	case "session.pickup":
+		return s.pickup(s.base, l)
 	case "queue.steer":
 		var p struct {
 			All bool `json:"all"`

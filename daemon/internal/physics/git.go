@@ -12,7 +12,7 @@ const Gitignore = ".home/\n__pycache__/\n*.root\n*.npy\n*.npz\n*.h5\n*.bin\n*.pk
 
 // Repo is a run directory's git repository. Its git directory lives outside
 // the run directory (the run directory's .git is a file pointing at it): the
-// sandboxed worker can write the run directory, and a hook or filter planted
+// sandboxed agent can write the run directory, and a hook or filter planted
 // in a .git inside it would otherwise run on the host when the daemon commits.
 type Repo struct {
 	Dir, GitDir, Name, Email string

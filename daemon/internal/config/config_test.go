@@ -253,21 +253,24 @@ func TestPermissionMode(t *testing.T) {
 	}
 }
 
-func TestWorkerHours(t *testing.T) {
+func TestAgentHours(t *testing.T) {
 	for _, c := range []struct {
 		toml       string
 		start, end int
 		ok, warn   bool
 	}{
 		{"", 0, 0, false, false},
-		{"[relay]\nworker_hours = []\n", 0, 0, false, false},
+		{"[relay]\nagent_hours = []\n", 0, 0, false, false},
+		{"[relay]\nagent_hours = [20, 7]\n", 20, 7, true, false},
+		{"[relay]\nagent_hours = [5, 5]\n", 0, 0, false, false},
+		{"[relay]\nagent_hours = [20]\n", 0, 0, false, true},
+		{"[relay]\nagent_hours = [20, 24]\n", 0, 0, false, true},
+		{"[relay]\nagent_hours = \"night\"\n", 0, 0, false, true},
+		// The key's old name is still read.
 		{"[relay]\nworker_hours = [20, 7]\n", 20, 7, true, false},
-		{"[relay]\nworker_hours = [5, 5]\n", 0, 0, false, false},
-		{"[relay]\nworker_hours = [20]\n", 0, 0, false, true},
-		{"[relay]\nworker_hours = [20, 24]\n", 0, 0, false, true},
-		{"[relay]\nworker_hours = \"night\"\n", 0, 0, false, true},
+		{"[relay]\nagent_hours = [21, 6]\nworker_hours = [20, 7]\n", 21, 6, true, false},
 	} {
-		start, end, ok, warn := load(t, home(t, c.toml, "")).WorkerHours()
+		start, end, ok, warn := load(t, home(t, c.toml, "")).AgentHours()
 		if start != c.start || end != c.end || ok != c.ok || (warn != "") != c.warn {
 			t.Errorf("%q: got %d, %d, %v, %q", c.toml, start, end, ok, warn)
 		}

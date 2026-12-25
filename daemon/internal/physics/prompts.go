@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const workerPrompt = `You are working on a physics analysis problem on your own. Nobody can answer questions while you work. When you stop, a reviewer reads your run directory and either accepts the work or sends you back with feedback.
+const agentPrompt = `You are working on a physics analysis problem on your own. Nobody can answer questions while you work. When you stop, a reviewer reads your run directory and either accepts the work or sends you back with feedback.
 
 Your run directory is {RUN_DIR}. Every command you run starts there, inside a sandbox: there is no network, the data is mounted read-only at {DATA}, you can write only in the run directory, and your home is {RUN_DIR}/.home.
 
@@ -37,7 +37,7 @@ End every review by calling review, with the verdict accept or continue and your
 The problem:
 {PROBLEM}`
 
-// BudgetMessage is steered into the worker's turn when a budget is nearly
+// BudgetMessage is steered into the agent's turn when a budget is nearly
 // spent.
 const BudgetMessage = "This work session's budget is nearly spent. Update NOTES.md and RESULTS.txt with where things stand, then stop."
 
@@ -47,9 +47,9 @@ const InterruptedMessage = "The run was interrupted; carry on where you left off
 // ReminderMessage is the manager's one reminder to call review.
 const ReminderMessage = "Call review with your verdict."
 
-// WorkerPrompt is the worker's system prompt.
-func WorkerPrompt(runDir string, data, keys []string) string {
-	return strings.NewReplacer("{RUN_DIR}", runDir, "{DATA}", strings.Join(data, ", "), "{KEYS}", strings.Join(keys, ", ")).Replace(workerPrompt)
+// AgentPrompt is the agent's system prompt.
+func AgentPrompt(runDir string, data, keys []string) string {
+	return strings.NewReplacer("{RUN_DIR}", runDir, "{DATA}", strings.Join(data, ", "), "{KEYS}", strings.Join(keys, ", ")).Replace(agentPrompt)
 }
 
 // ManagerPrompt is the manager's system prompt.
@@ -71,7 +71,7 @@ func ProblemMD(problem string, keys []string) string {
 	return b.String()
 }
 
-// BeginMessage is the worker's first message.
+// BeginMessage is the agent's first message.
 func BeginMessage(problemMD string) string {
 	return strings.TrimRight(problemMD, "\n") + "\n\nBegin."
 }
@@ -83,7 +83,7 @@ func ReviewMessage(n, max int, closing, formatCheck string) string {
 }
 
 // FeedbackMessage sends the manager's feedback on work session n to the
-// worker, which starts session n+1 of at most max.
+// agent, which starts session n+1 of at most max.
 func FeedbackMessage(n, max int, feedback, formatCheck string) string {
 	last := "This is work session " + strconv.Itoa(n+1) + " of at most " + strconv.Itoa(max) + "."
 	if n+1 == max {

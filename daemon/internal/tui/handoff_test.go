@@ -1,7 +1,6 @@
 package tui_test
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 
@@ -10,7 +9,9 @@ import (
 	"github.com/ewtodd/son-of-anton/daemon/internal/tui"
 )
 
-func TestHandoffClosesTheTUIAndSaysHowToComeBack(t *testing.T) {
+// /handoff gives the session to Signal and leaves the TUI open watching; the
+// terminal is no longer the driver until /pickup takes it back.
+func TestHandoffStaysOpenAndPickupTakesItBack(t *testing.T) {
 	const account, group = "+15550000000", "gW"
 	sig := signalfake.New(t)
 	t.Setenv("SIGNAL_HTTP_URL", sig.URL)
@@ -23,7 +24,7 @@ func TestHandoffClosesTheTUIAndSaysHowToComeBack(t *testing.T) {
 	fake := fakellm.New(t,
 		fakellm.Turn{When: "You are fiona, the front desk", Content: "Hello."},
 		fakellm.Turn{When: "start at the desk", Content: "desk work done"},
-		fakellm.Turn{When: "[worker ", Content: "It is with me now."},
+		fakellm.Turn{When: "back at the desk", Content: "desk work again"},
 	)
 	d := newDaemon(t, fake)
 	restartWith(t, d, "\n[daemon]\nsignal = true\n\n[gateway]\nsingle_user = true\n")
@@ -34,18 +35,30 @@ func TestHandoffClosesTheTUIAndSaysHowToComeBack(t *testing.T) {
 	}
 	sig.WaitSend(t, "the greeting", said("Hello."))
 
-	var out bytes.Buffer
-	a := open(t, d, tui.Options{Stderr: &out})
+	a := open(t, d, tui.Options{})
 	send(a, "start at the desk")
 	waitScreen(t, a, "desk work done")
 	idle(t, a)
 	id := a.Session()
 	send(a, "/handoff")
-	waitExit(t, a)
-	if got := out.String(); !strings.Contains(got, "fiona") || !strings.Contains(got, "son-of-anton -r "+id) {
-		t.Fatalf("the terminal says %q", got)
+	waitScreen(t, a, "Handed session "+id+" to Signal", "stays open watching", "/pickup takes it back")
+	sig.WaitSend(t, "the handoff notice", func(m signalfake.Sent) bool {
+		return strings.Contains(m.Text, "handed to Signal") && strings.Contains(m.Text, id)
+	})
+
+	// While handed over this terminal is only watching: a message it is given
+	// runs nothing, and says how to take the session back.
+	before := fake.Count()
+	send(a, "not now")
+	waitScreen(t, a, "This session is handed to Signal", "/pickup takes it back")
+	if fake.Count() != before {
+		t.Fatalf("a message in the watching terminal reached the model (%d -> %d)", before, fake.Count())
 	}
-	sig.WaitSend(t, "fiona's word", said("It is with me now."))
+
+	send(a, "/pickup")
+	waitScreen(t, a, "Took session "+id+" back from Signal")
+	send(a, "back at the desk")
+	waitScreen(t, a, "desk work again")
 }
 
 func TestHandoffSaysWhyItCannot(t *testing.T) {

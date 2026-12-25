@@ -194,17 +194,17 @@ func TestCompletion(t *testing.T) {
 func TestHistorySuggestions(t *testing.T) {
 	fake := fakellm.New(t, fakellm.Turn{Content: "first"}, fakellm.Turn{Content: "second"})
 	d := newDaemon(t, fake)
-	if err := tui.AppendHistory(filepath.Join(d.home, ".son_of_anton_history"), "explain the relay worker"); err != nil {
+	if err := tui.AppendHistory(filepath.Join(d.home, ".son_of_anton_history"), "explain the relay agent"); err != nil {
 		t.Fatal(err)
 	}
 	a := open(t, d, tui.Options{})
 	a.Type("expl")
-	waitDock(t, a, "explain the relay worker")
+	waitDock(t, a, "explain the relay agent")
 	a.Press("right", "enter")
-	waitScreen(t, a, "▎  explain the relay worker", "first")
+	waitScreen(t, a, "▎  explain the relay agent", "first")
 	idle(t, a)
 	a.Type("expl")
-	waitDock(t, a, "explain the relay worker")
+	waitDock(t, a, "explain the relay agent")
 	a.Press("enter")
 	s := waitScreen(t, a, "second")
 	if !hasLine(s, "▎  expl") {
@@ -216,17 +216,17 @@ func TestHistorySuggestions(t *testing.T) {
 func TestTabAndEndTakeTheSuggestion(t *testing.T) {
 	fake := fakellm.New(t, fakellm.Turn{Content: "first"}, fakellm.Turn{Content: "second"})
 	d := newDaemon(t, fake)
-	if err := tui.AppendHistory(filepath.Join(d.home, ".son_of_anton_history"), "explain the relay worker"); err != nil {
+	if err := tui.AppendHistory(filepath.Join(d.home, ".son_of_anton_history"), "explain the relay agent"); err != nil {
 		t.Fatal(err)
 	}
 	a := open(t, d, tui.Options{})
 	for i, key := range []string{"tab", "end"} {
 		a.Type("expl")
-		waitDock(t, a, "explain the relay worker")
+		waitDock(t, a, "explain the relay agent")
 		a.Press(key, "enter")
 		waitScreen(t, a, []string{"first", "second"}[i])
 		idle(t, a)
-		if n := len(fake.Messages(i)); n == 0 || !strings.Contains(string(fake.Messages(i)[n-1]), "explain the relay worker") {
+		if n := len(fake.Messages(i)); n == 0 || !strings.Contains(string(fake.Messages(i)[n-1]), "explain the relay agent") {
 			t.Fatalf("%s did not take the suggestion: %s", key, fake.Messages(i)[n-1])
 		}
 	}

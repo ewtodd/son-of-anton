@@ -96,11 +96,14 @@ type Config struct {
 		Model string `toml:"model"` // the model of jobs that pin none
 	} `toml:"cron"`
 	Relay struct {
-		WorkerHours any `toml:"worker_hours"` // [start, end] hours; see WorkerHours
-		// HiddenModels are models a chat may not hand a worker: exact names,
+		AgentHours any `toml:"agent_hours"` // [start, end] hours; see AgentHours
+		// WorkerHours is the old name of agent_hours, still read so a
+		// configuration that predates the rename keeps its hours.
+		WorkerHours any `toml:"worker_hours"`
+		// HiddenModels are models a chat may not hand an agent: exact names,
 		// or prefixes ending in "/" ("eklow/").
 		HiddenModels []string `toml:"hidden_models"`
-		// DefaultModel is the model of the workers a chat starts: a new worker
+		// DefaultModel is the model of the agents a chat starts: a new agent
 		// whose send names no model, and a send naming "default". Empty: the
 		// instance's model.default. It is not checked against HiddenModels.
 		DefaultModel string `toml:"default_model"`
@@ -123,8 +126,8 @@ type Config struct {
 		Python string `toml:"python"`
 		// DataDirs are the directories a sandbox may bind read-only.
 		DataDirs []string `toml:"data_dirs"`
-		// Model is the worker's model (else model.default); ManagerModel the
-		// manager's (else the worker's).
+		// Model is the agent's model (else model.default); ManagerModel the
+		// manager's (else the agent's).
 		Model        string `toml:"model"`
 		ManagerModel string `toml:"manager_model"`
 		// MaxSteps is the tool-step limit of a physics turn (default 400).
@@ -505,9 +508,9 @@ func (c *Config) RouteDescription(model string) string {
 	return strings.TrimSpace(c.CustomProviders[c.Model.Provider].Models[model].Description)
 }
 
-// WorkerModelHidden reports whether relay.hidden_models keeps model from
-// workers: an exact entry, or an entry ending in "/" that model starts with.
-func (c *Config) WorkerModelHidden(model string) bool {
+// AgentModelHidden reports whether relay.hidden_models keeps model from
+// agents: an exact entry, or an entry ending in "/" that model starts with.
+func (c *Config) AgentModelHidden(model string) bool {
 	for _, h := range c.Relay.HiddenModels {
 		if h == model || (strings.HasSuffix(h, "/") && strings.HasPrefix(model, h)) {
 			return true
@@ -632,12 +635,15 @@ func (c *Config) ChatResetHour() (hour int, ok bool, warn string) {
 	return *h, true, ""
 }
 
-// WorkerHours is relay.worker_hours: the hour workers may start and the hour
-// they stop (0-23, wrapping midnight). ok is false when workers may run at
-// any time: the key is absent or empty, the hours are equal, or the value is
-// malformed (warn then says so).
-func (c *Config) WorkerHours() (start, end int, ok bool, warn string) {
-	v := c.Relay.WorkerHours
+// AgentHours is relay.agent_hours (relay.worker_hours is its old name): the
+// hour agents may start and the hour they stop (0-23, wrapping midnight). ok
+// is false when agents may run at any time: the key is absent or empty, the
+// hours are equal, or the value is malformed (warn then says so).
+func (c *Config) AgentHours() (start, end int, ok bool, warn string) {
+	v := c.Relay.AgentHours
+	if v == nil {
+		v = c.Relay.WorkerHours
+	}
 	if v == nil {
 		return 0, 0, false, ""
 	}
@@ -656,7 +662,7 @@ func (c *Config) WorkerHours() (start, end int, ok bool, warn string) {
 		hours[i] = int(n)
 	}
 	if !valid {
-		return 0, 0, false, fmt.Sprintf("relay.worker_hours = %v is not two hours (0-23); workers may run at any time", v)
+		return 0, 0, false, fmt.Sprintf("relay.agent_hours = %v is not two hours (0-23); agents may run at any time", v)
 	}
 	if hours[0] == hours[1] {
 		return 0, 0, false, ""

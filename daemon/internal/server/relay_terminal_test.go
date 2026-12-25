@@ -1,6 +1,6 @@
 package server_test
 
-// A chat and the user's terminal sessions: a terminal session and a worker are
+// A chat and the user's terminal sessions: a terminal session and an agent are
 // the same thing, so on a single-user instance relay lists it and a send
 // continues it in place, with its own prompt, history and directory.
 
@@ -18,10 +18,10 @@ import (
 
 const singleUser = "[gateway]\nsingle_user = true\n"
 
-// workerNotice marks the chat's request carrying a turn's report. A reply's
+// agentNotice marks the chat's request carrying a turn's report. A reply's
 // own words won't do when the session goes straight on to a queued message:
 // its next request carries them too, and might take the chat's scripted turn.
-const workerNotice = "[worker "
+const agentNotice = "[agent "
 
 // relaySendTo sends to the session *session names when the turn is served.
 func relaySendTo(id string, session *string, message string) fakellm.ToolCall {
@@ -48,35 +48,33 @@ func TestAChatContinuesATerminalSession(t *testing.T) {
 	dir := t.TempDir()
 	var desk string
 	fake := fakellm.New(t,
-		fakellm.Turn{When: asWorker, Content: "desk work done"},
+		fakellm.Turn{When: asAgent, Content: "desk work done"},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "list"})}},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relaySendTo("r2", &desk, "carry on from your phone")}},
 		fakellm.Turn{When: asFiona, Content: "Sent."},
-		fakellm.Turn{When: asWorker, Content: "continued in place"},
-		fakellm.Turn{When: "continued in place", Content: "It carried on."},
+		fakellm.Turn{When: asAgent, Content: "continued in place"},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relaySendTo("r3", &desk, "one more thing")}},
 		fakellm.Turn{When: asFiona, Content: "Sent again."},
-		fakellm.Turn{When: asWorker, Content: "and that too"},
-		fakellm.Turn{When: "and that too", Content: "That is done too."},
+		fakellm.Turn{When: asAgent, Content: "and that too"},
 	)
 	r := newChatRig(t, fake, singleUser)
 	desk = deskSession(t, r, dir, "start at the desk")
 
 	r.say("pick up my session")
 	r.reply(sigGroup, "Sent.")
-	r.reply(sigGroup, "It carried on.")
+	r.replyLike(sigGroup, "[agent ", "finished]", "continued in place")
 
 	var entry map[string]any
-	ws, _ := toolResult(t, fake, "r1")["workers"].([]any)
+	ws, _ := toolResult(t, fake, "r1")["agents"].([]any)
 	for _, w := range ws {
-		if m := w.(map[string]any); str(m, "worker") == desk {
+		if m := w.(map[string]any); str(m, "agent") == desk {
 			entry = m
 		}
 	}
 	if entry == nil || str(entry, "cwd") != dir || str(entry, "state") != "idle" {
 		t.Fatalf("relay list = %v", ws)
 	}
-	if sent := toolResult(t, fake, "r2"); sent["success"] != true || sent["worker"] != desk || sent["status"] != "started" {
+	if sent := toolResult(t, fake, "r2"); sent["success"] != true || sent["agent"] != desk || sent["status"] != "started" {
 		t.Fatalf("relay send = %v", sent)
 	}
 	st := openStore(t, r.h.home)
@@ -89,7 +87,7 @@ func TestAChatContinuesATerminalSession(t *testing.T) {
 	}
 	cont := -1
 	for i := range fake.Count() {
-		if strings.HasPrefix(systemPrompt(t, fake, i), asWorker) && lastUser(t, fake, i) == "carry on from your phone" {
+		if strings.HasPrefix(systemPrompt(t, fake, i), asAgent) && lastUser(t, fake, i) == "carry on from your phone" {
 			cont = i
 		}
 	}
@@ -106,14 +104,15 @@ func TestAChatContinuesATerminalSession(t *testing.T) {
 
 	// Nothing keeps a finished session loaded, and a later send still reports.
 	r.say("one more thing please")
-	r.reply(sigGroup, "That is done too.")
+	r.reply(sigGroup, "Sent again.")
+	r.replyLike(sigGroup, "[agent ", "finished]", "and that too")
 }
 
 func TestASharedInstanceKeepsTerminalSessionsFromItsChats(t *testing.T) {
 	dir := t.TempDir()
 	var desk string
 	fake := fakellm.New(t,
-		fakellm.Turn{When: asWorker, Content: "desk work done"},
+		fakellm.Turn{When: asAgent, Content: "desk work done"},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "list"}), relaySendTo("r2", &desk, "hijack")}},
 		fakellm.Turn{When: asFiona, Content: "Nothing there."},
 	)
@@ -121,10 +120,10 @@ func TestASharedInstanceKeepsTerminalSessionsFromItsChats(t *testing.T) {
 	desk = deskSession(t, r, dir, "start at the desk")
 	r.say("pick up a session")
 	r.reply(sigGroup, "Nothing there.")
-	if ws, _ := toolResult(t, fake, "r1")["workers"].([]any); len(ws) != 0 {
+	if ws, _ := toolResult(t, fake, "r1")["agents"].([]any); len(ws) != 0 {
 		t.Fatalf("a chat sees a terminal session on a shared instance: %v", ws)
 	}
-	if res := toolResult(t, fake, "r2"); res["success"] != false || res["error"] != "no worker "+desk+" for this chat" {
+	if res := toolResult(t, fake, "r2"); res["success"] != false || res["error"] != "no agent "+desk+" for this chat" {
 		t.Fatalf("a chat drove a terminal session on a shared instance: %v", res)
 	}
 }
@@ -140,7 +139,7 @@ func TestRelayListLeavesOutEmptyTerminalSessions(t *testing.T) {
 	c.close()
 	r.say("what is there?")
 	r.reply(sigGroup, "Nothing yet.")
-	if ws, _ := toolResult(t, fake, "r1")["workers"].([]any); len(ws) != 0 {
+	if ws, _ := toolResult(t, fake, "r1")["agents"].([]any); len(ws) != 0 {
 		t.Fatalf("relay list = %v", ws)
 	}
 }
@@ -152,12 +151,10 @@ func TestATerminalSessionLeftRunningTakesTheChatsMessageNext(t *testing.T) {
 	var desk string
 	rel := make(chan struct{})
 	fake := fakellm.New(t,
-		fakellm.Turn{When: asWorker, Content: "long job done", Release: rel},
+		fakellm.Turn{When: asAgent, Content: "long job done", Release: rel},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "list"}), relaySendTo("r2", &desk, "then do this")}},
 		fakellm.Turn{When: asFiona, Content: "It will do that next."},
-		fakellm.Turn{When: workerNotice, Content: "The long job is done."},
-		fakellm.Turn{When: asWorker, Content: "did that too"},
-		fakellm.Turn{When: "did that too", Content: "That is done as well."},
+		fakellm.Turn{When: asAgent, Content: "did that too"},
 	)
 	r := newChatRig(t, fake, singleUser)
 	c := r.h.dial()
@@ -169,7 +166,7 @@ func TestATerminalSessionLeftRunningTakesTheChatsMessageNext(t *testing.T) {
 
 	r.say("what is my session doing?")
 	r.reply(sigGroup, "It will do that next.")
-	ws, _ := toolResult(t, fake, "r1")["workers"].([]any)
+	ws, _ := toolResult(t, fake, "r1")["agents"].([]any)
 	if len(ws) != 1 || str(ws[0].(map[string]any), "state") != "running" {
 		t.Fatalf("relay list = %v", ws)
 	}
@@ -177,8 +174,8 @@ func TestATerminalSessionLeftRunningTakesTheChatsMessageNext(t *testing.T) {
 		t.Fatalf("a send to a running session = %v", q)
 	}
 	close(rel)
-	r.reply(sigGroup, "The long job is done.")
-	r.reply(sigGroup, "That is done as well.")
+	r.replyLike(sigGroup, "[agent ", "finished]", "long job done")
+	r.replyLike(sigGroup, "[agent ", "finished]", "did that too")
 }
 
 func TestAChatTakesOverAWaitingApproval(t *testing.T) {
@@ -192,13 +189,11 @@ func TestAChatTakesOverAWaitingApproval(t *testing.T) {
 			}
 			var desk string
 			fake := fakellm.New(t,
-				fakellm.Turn{When: asWorker, ToolCalls: []fakellm.ToolCall{bashCall("c1", "chmod 777 f.txt")}},
+				fakellm.Turn{When: asAgent, ToolCalls: []fakellm.ToolCall{bashCall("c1", "chmod 777 f.txt")}},
 				fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relaySendTo("r1", &desk, "and when that is done, stop")}},
 				fakellm.Turn{When: asFiona, Content: "Queued."},
-				fakellm.Turn{When: asWorker, Content: "it is writable"},
-				fakellm.Turn{When: workerNotice, Content: "f.txt is writable."},
-				fakellm.Turn{When: asWorker, Content: "stopped"},
-				fakellm.Turn{When: "stopped", Content: "It stopped."},
+				fakellm.Turn{When: asAgent, Content: "it is writable"},
+				fakellm.Turn{When: asAgent, Content: "stopped"},
 			)
 			r := newChatRig(t, fake, singleUser)
 			c := r.h.dial()
@@ -211,13 +206,13 @@ func TestAChatTakesOverAWaitingApproval(t *testing.T) {
 			}
 
 			r.say("my session is waiting, take it")
-			r.replyLike(sigGroup, "Worker ", "⚠️ Permission requested", "chmod 777")
+			r.replyLike(sigGroup, "Agent ", "⚠️ Permission requested", "chmod 777")
 			r.say("/approve")
-			r.reply(sigGroup, "f.txt is writable.")
+			r.replyLike(sigGroup, "[agent ", "finished]", "it is writable")
 			if fi, _ := os.Stat(f); fi.Mode().Perm() != 0o777 {
 				t.Fatal("the chat's approval ran the command")
 			}
-			r.reply(sigGroup, "It stopped.")
+			r.replyLike(sigGroup, "[agent ", "finished]", "stopped")
 		})
 	}
 }
@@ -228,13 +223,12 @@ func TestASendTakesASessionFromAnOpenTerminal(t *testing.T) {
 	dir := t.TempDir()
 	var desk string
 	fake := fakellm.New(t,
-		fakellm.Turn{When: asWorker, Content: "desk work done"},
+		fakellm.Turn{When: asAgent, Content: "desk work done"},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "list"})}},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relaySendTo("r2", &desk, "from the chat")}},
 		fakellm.Turn{When: asFiona, Content: "Taken."},
-		fakellm.Turn{When: asWorker, Content: "done from the phone"},
-		fakellm.Turn{When: workerNotice, Content: "It finished."},
-		fakellm.Turn{When: asWorker, Content: "at the desk again"},
+		fakellm.Turn{When: asAgent, Content: "done from the phone"},
+		fakellm.Turn{When: asAgent, Content: "at the desk again"},
 	)
 	r := newChatRig(t, fake, singleUser)
 	c := r.h.dial()
@@ -248,8 +242,8 @@ func TestASendTakesASessionFromAnOpenTerminal(t *testing.T) {
 		t.Fatalf("the terminal hears = %v", role)
 	}
 	r.reply(sigGroup, "Taken.")
-	r.reply(sigGroup, "It finished.")
-	ws, _ := toolResult(t, fake, "r1")["workers"].([]any)
+	r.replyLike(sigGroup, "[agent ", "finished]", "done from the phone")
+	ws, _ := toolResult(t, fake, "r1")["agents"].([]any)
 	if len(ws) != 1 || str(ws[0].(map[string]any), "state") != "picked up" {
 		t.Fatalf("relay list = %v", ws)
 	}
@@ -263,28 +257,28 @@ func TestASendTakesASessionFromAnOpenTerminal(t *testing.T) {
 	back.send(desk, "back at the desk")
 	back.turn()
 	time.Sleep(200 * time.Millisecond)
-	if fake.Count() != 7 {
+	if fake.Count() != 6 {
 		t.Fatalf("%d requests: the chat heard about the terminal's turn", fake.Count())
 	}
 }
 
-func TestASharedInstanceLeavesATerminalItsWorker(t *testing.T) {
-	var worker string
+func TestASharedInstanceLeavesATerminalItsAgent(t *testing.T) {
+	var agent string
 	dir := t.TempDir()
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "first job"})}},
 		fakellm.Turn{When: asFiona, Content: "Started."},
-		fakellm.Turn{When: asWorker, Content: "first done"},
-		fakellm.Turn{When: "first done", Content: "First is done."},
-		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relaySendTo("r2", &worker, "second job")}},
+		fakellm.Turn{When: asAgent, Content: "first done"},
+		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relaySendTo("r2", &agent, "second job")}},
 		fakellm.Turn{When: asFiona, Content: "Queued."},
 	)
 	r := newChatRig(t, fake, "")
 	r.say("first job please")
-	r.reply(sigGroup, "First is done.")
-	worker = toolResult(t, fake, "r1")["worker"].(string)
+	r.reply(sigGroup, "Started.")
+	r.replyLike(sigGroup, "[agent ", "finished]", "first done")
+	agent = toolResult(t, fake, "r1")["agent"].(string)
 	c := r.h.dial()
-	c.attach(worker, "driver")
+	c.attach(agent, "driver")
 	r.say("now the second job")
 	r.reply(sigGroup, "Queued.")
 	c.none("role", 100*time.Millisecond)
@@ -293,9 +287,9 @@ func TestASharedInstanceLeavesATerminalItsWorker(t *testing.T) {
 	}
 }
 
-// A second agent on the same task in the same repository: the worker would
+// A second agent on the same task in the same repository: the agent would
 // have been told it was resuming a session that was still running.
-func TestNoNewWorkerWhereASessionIsRunning(t *testing.T) {
+func TestNoNewAgentWhereASessionIsRunning(t *testing.T) {
 	repo, elsewhere := t.TempDir(), t.TempDir()
 	sub := filepath.Join(repo, "daemon")
 	for _, d := range []string{sub, filepath.Join(repo, ".git")} {
@@ -306,13 +300,12 @@ func TestNoNewWorkerWhereASessionIsRunning(t *testing.T) {
 	rel := make(chan struct{})
 	t.Cleanup(func() { close(rel) })
 	fake := fakellm.New(t,
-		fakellm.Turn{When: asWorker, Content: "long job", ChunkRunes: 2, Release: rel},
+		fakellm.Turn{When: asAgent, Content: "long job", ChunkRunes: 2, Release: rel},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": repo, "message": "the same job"})}},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r2", map[string]any{"action": "send", "new_in": sub, "message": "the same job"})}},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r3", map[string]any{"action": "send", "new_in": elsewhere, "message": "another job"})}},
 		fakellm.Turn{When: asFiona, Content: "Started elsewhere."},
-		fakellm.Turn{When: asWorker, Content: "another job done"},
-		fakellm.Turn{When: workerNotice, Content: "Elsewhere is done."},
+		fakellm.Turn{When: asAgent, Content: "another job done"},
 	)
 	r := newChatRig(t, fake, singleUser)
 	c := r.h.dial()
@@ -331,25 +324,27 @@ func TestNoNewWorkerWhereASessionIsRunning(t *testing.T) {
 	if res := toolResult(t, fake, "r3"); res["success"] != true {
 		t.Fatalf("another directory is free: %v", res)
 	}
-	r.reply(sigGroup, "Elsewhere is done.")
+	r.replyLike(sigGroup, "[agent ", "finished]", "another job done")
 }
 
 func TestRelayDetachGivesATerminalSessionBack(t *testing.T) {
 	dir := t.TempDir()
 	var desk string
 	fake := fakellm.New(t,
-		fakellm.Turn{When: asWorker, Content: "desk work done"},
+		fakellm.Turn{When: asAgent, Content: "desk work done"},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relaySendTo("r1", &desk, "carry on")}},
 		fakellm.Turn{When: asFiona, Content: "Sent."},
-		fakellm.Turn{When: asWorker, Content: "carried on"},
-		fakellm.Turn{When: "carried on", ToolCalls: []fakellm.ToolCall{relayCall("r2", map[string]any{"action": "detach"})}},
+		fakellm.Turn{When: asAgent, Content: "carried on"},
+		fakellm.Turn{When: "let it go", ToolCalls: []fakellm.ToolCall{relayCall("r2", map[string]any{"action": "detach"})}},
 		fakellm.Turn{When: asFiona, Content: "Let go."},
-		fakellm.Turn{When: asWorker, Content: "alone again"},
+		fakellm.Turn{When: asAgent, Content: "alone again"},
 	)
 	r := newChatRig(t, fake, singleUser)
 	desk = deskSession(t, r, dir, "start at the desk")
 	r.say("carry on")
 	r.reply(sigGroup, "Sent.")
+	r.replyLike(sigGroup, "[agent ", "finished]", "carried on")
+	r.say("let it go")
 	r.reply(sigGroup, "Let go.")
 	if d := toolResult(t, fake, "r2"); d["success"] != true || d["detached"] != true {
 		t.Fatalf("relay detach = %v", d)

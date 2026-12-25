@@ -32,9 +32,9 @@ func pdfText(t *testing.T, f string) string {
 	return string(out)
 }
 
-// worker stores a worker with a request, a tool call and a reply, and a
+// agent stores an agent with a request, a tool call and a reply, and a
 // subagent its task call names.
-func worker(t *testing.T, h string) string {
+func agent(t *testing.T, h string) string {
 	t.Helper()
 	at := time.Date(2026, 11, 8, 9, 30, 0, 0, time.UTC)
 	calls, _ := json.Marshal([]map[string]any{
@@ -67,7 +67,7 @@ func worker(t *testing.T, h string) string {
 func TestViewReport(t *testing.T) {
 	h := home(t, "")
 	sock := serveView(t, h)
-	id := worker(t, h)
+	id := agent(t, h)
 	chat := session(t, h, store.Session{Kind: "chat", Title: "a private chat", Scope: "gateway", Chat: "signal:group.x"},
 		store.Message{Role: "user", Content: "a private message"})
 	dir := t.TempDir()
@@ -108,7 +108,7 @@ func TestViewReport(t *testing.T) {
 func TestSessionsReport(t *testing.T) {
 	h := home(t, "")
 	serveView(t, h)
-	id := worker(t, h)
+	id := agent(t, h)
 	dir := t.TempDir()
 	if r := cli(t, dir, "", nil, "--home", h, "sessions", "report", id, "-o", "mine.pdf"); r.code != 0 || r.out != "wrote mine.pdf\n" {
 		t.Fatalf("sessions report: %d %q %q", r.code, r.out, r.errOut)

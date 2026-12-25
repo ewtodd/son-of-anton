@@ -82,6 +82,22 @@ func (m *model) dispatch(text, mode string) tea.Cmd {
 	switch {
 	case text == ":q":
 		return m.leave()
+	case m.role == "viewer" && !m.o.View:
+		// The session was handed to Signal: this terminal only watches until
+		// /pickup takes it back.
+		if strings.HasPrefix(text, "/") {
+			word, args, _ := strings.Cut(text, " ")
+			if !strings.Contains(word[1:], "/") {
+				switch word[1:] {
+				case "pickup":
+					return m.command("pickup", strings.TrimSpace(args), text)
+				case "quit":
+					return m.leave()
+				}
+			}
+		}
+		m.feed.note("This session is handed to Signal; /pickup takes it back (or son-of-anton -r "+m.sess.ID+").", false)
+		return nil
 	case strings.HasPrefix(text, "!"):
 		return m.bang(strings.TrimSpace(text[1:]), text)
 	case strings.HasPrefix(text, "/"):
@@ -228,9 +244,13 @@ func (m *model) command(name, args, line string) tea.Cmd {
 					fail(m, err)
 					return nil
 				}
-				m.exitNote = handoffNote(sid)
-				return m.quit(false)
+				m.role = "viewer"
+				m.modals = nil
+				m.feed.note(handoffNote(sid), false)
+				return nil
 			})
+	case "pickup":
+		return m.pickup(args)
 	case "commit":
 		return call(c, 30*time.Second, "command.run", map[string]any{"session": sid, "name": "commit", "args": args}, nil,
 			func(m *model, err error) tea.Cmd {
@@ -439,4 +459,73 @@ func attachSession(ctx context.Context, c *client.Client, params map[string]any,
 		err = c.Call(ctx, "session.attach", params, res)
 	}
 	return err
+}
+
+// pickup is /pickup: take the current session (or the one named, found as
+// /resume finds it) back from Signal. It is attached as this terminal's
+// driver, the chat's binding and hold on it are released (session.pickup),
+// and the terminal stays on it.
+func (m *model) pickup(args string) tea.Cmd {
+	c, old, view := m.cl, m.sess.ID, m.o.View
+	return func() tea.Msg {
+		ctx, cancel := ctxTimeout(30 * time.Second)
+		defer cancel()
+		fail := func(err error) tea.Msg {
+			return applyMsg{func(m *model) tea.Cmd {
+				var n errNote
+				switch {
+				case errors.As(err, &n):
+					m.feed.note(string(n), false)
+				case rpcCode(err) == codeNoSession:
+					m.feed.note(err.Error(), false)
+				default:
+					m.feed.note("/pickup: "+err.Error(), false)
+				}
+				return nil
+			}}
+		}
+		target := old
+		if a := strings.TrimSpace(args); a != "" {
+			var res struct {
+				Sessions []map[string]any `json:"sessions"`
+			}
+			if err := c.Call(ctx, "session.list", map[string]any{"limit": 500}, &res); err != nil {
+				return fail(err)
+			}
+			target = a
+			for _, s := range res.Sessions {
+				if strings.EqualFold(str(s, "title"), a) {
+					target = str(s, "id")
+					break
+				}
+			}
+		}
+		var res attachResult
+		if err := attachSession(ctx, c, map[string]any{"session": target}, &res, view); err != nil {
+			if rpcCode(err) == codeNoSession {
+				return fail(errNote("session " + target + " is not in soa-d"))
+			}
+			return fail(err)
+		}
+		var pick struct {
+			PickedUp bool `json:"picked_up"`
+		}
+		if err := c.Call(ctx, "session.pickup", map[string]any{"session": target}, &pick); err != nil {
+			return fail(err)
+		}
+		loadKids(ctx, c, target, &res)
+		if target != old {
+			_ = c.Call(ctx, "session.detach", map[string]any{"session": old}, nil)
+		}
+		return applyMsg{func(m *model) tea.Cmd {
+			if m.cl != c {
+				return nil
+			}
+			cmd := m.adopt(res, true)
+			if pick.PickedUp {
+				m.feed.note("Took session "+target+" back from Signal.", false)
+			}
+			return tea.Batch(cmd, m.afterAttach())
+		}}
+	}
 }

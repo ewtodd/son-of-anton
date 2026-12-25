@@ -367,7 +367,7 @@
                     tools.include = [ "web_search" ];
                   };
                   gateway.model = "radiance/qwen3.8-27b";
-                  relay.worker_hours = {
+                  relay.agent_hours = {
                     start = "08:00";
                     end = "22:00";
                   };

@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	workerMark  = "on a physics analysis problem on your own"
+	agentMark   = "on a physics analysis problem on your own"
 	managerMark = "You review a physics analysis"
 )
 
@@ -88,8 +88,8 @@ func TestProblemRunWaitExitCodes(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h, spec, _ := physHome(t, append([]fakellm.Turn{
-				{When: workerMark, ToolCalls: []fakellm.ToolCall{results("w", c.content)}},
-				{When: workerMark, Content: "finished"},
+				{When: agentMark, ToolCalls: []fakellm.ToolCall{results("w", c.content)}},
+				{When: agentMark, Content: "finished"},
 			}, accept()...)...)
 			r := cli(t, t.TempDir(), "", nil, "--home", h, "problem", "run", spec, "--wait")
 			if r.code != c.code {
@@ -117,8 +117,8 @@ func TestProblemRunWaitExitCodes(t *testing.T) {
 func TestProblemRunFlags(t *testing.T) {
 	h, spec, root := physHome(t,
 		append([]fakellm.Turn{
-			{When: workerMark, ToolCalls: []fakellm.ToolCall{results("w", "centroid = 10\nwidth = 2\n")}},
-			{When: workerMark, Content: "finished"},
+			{When: agentMark, ToolCalls: []fakellm.ToolCall{results("w", "centroid = 10\nwidth = 2\n")}},
+			{When: agentMark, Content: "finished"},
 		}, accept()...)...)
 	r := cli(t, t.TempDir(), "", nil, "--home", h, "problem", "run", spec, "--model", "m-one", "--manager-model", "m-two",
 		"--max-sessions", "3", "--session-tokens", "5000", "--total-tokens", "9000", "--hours", "1.5", "--wait")
@@ -134,7 +134,7 @@ func TestProblemRunFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cfg struct {
-		WorkerModel  string `json:"worker_model"`
+		AgentModel   string `json:"agent_model"`
 		ManagerModel string `json:"manager_model"`
 		Limits       struct {
 			MaxSessions   int     `json:"max_sessions"`
@@ -144,13 +144,13 @@ func TestProblemRunFlags(t *testing.T) {
 		} `json:"limits"`
 	}
 	_ = json.Unmarshal(b, &cfg)
-	if cfg.WorkerModel != "m-one" || cfg.ManagerModel != "m-two" || cfg.Limits.MaxSessions != 3 || cfg.Limits.SessionTokens != 5000 || cfg.Limits.TotalTokens != 9000 || cfg.Limits.Hours != 1.5 {
+	if cfg.AgentModel != "m-one" || cfg.ManagerModel != "m-two" || cfg.Limits.MaxSessions != 3 || cfg.Limits.SessionTokens != 5000 || cfg.Limits.TotalTokens != 9000 || cfg.Limits.Hours != 1.5 {
 		t.Errorf("config.json: %s", b)
 	}
 }
 
 func TestProblemStopAndExitCode(t *testing.T) {
-	h, spec, _ := physHome(t, fakellm.Turn{When: workerMark, Hang: true})
+	h, spec, _ := physHome(t, fakellm.Turn{When: agentMark, Hang: true})
 	r := cli(t, t.TempDir(), "", nil, "--home", h, "problem", "run", spec)
 	if r.code != 0 || !strings.HasPrefix(r.out, "run: ") {
 		t.Fatalf("run: %d %q %q", r.code, r.out, r.errOut)

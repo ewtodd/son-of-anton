@@ -33,6 +33,9 @@ func TestARetitledRowBecomesUser(t *testing.T) {
 		`UPDATE sessions SET title = 'Named by its model', title_source = 'retitle' WHERE id = '` + s.ID + `'`,
 		`UPDATE schema_version SET version = 18`,
 		`DROP TABLE IF EXISTS read_stamps`,
+		`DROP TABLE IF EXISTS chat_modes`,
+		`ALTER TABLE physics_runs RENAME COLUMN agent_session TO worker_session`,
+		`ALTER TABLE physics_runs RENAME COLUMN agent_model TO worker_model`,
 		`ALTER TABLE queue DROP COLUMN senders`,
 		`ALTER TABLE sessions DROP COLUMN requester`,
 	} {
@@ -43,7 +46,7 @@ func TestARetitledRowBecomesUser(t *testing.T) {
 	db.Close()
 
 	st = open(t, path)
-	if v, err := st.SchemaVersion(); err != nil || v != 21 {
+	if v, err := st.SchemaVersion(); err != nil || v != 22 {
 		t.Fatalf("schema version %d, %v", v, err)
 	}
 	got, err := st.Session(ctx, s.ID)

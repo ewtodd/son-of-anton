@@ -9,16 +9,16 @@ import (
 
 // PhysicsRun is one row of physics_runs: a physics run (phase 11c).
 type PhysicsRun struct {
-	ID, Name        string
-	SpecPath        string // the spec with its expected values, outside the run directory
-	RunDir          string
-	Worker, Manager string // session ids
+	ID, Name       string
+	SpecPath       string // the spec with its expected values, outside the run directory
+	RunDir         string
+	Agent, Manager string // session ids
 	// State is working, reviewing, passed, failed, stopped or interrupted;
 	// Phase is the state an interrupted run was in (what resume continues).
 	State, Phase string
 	SessionsDone int
 	Tokens       int // tokens used, both sessions together
-	WorkerModel  string
+	AgentModel   string
 	ManagerModel string
 	Limits       string  // JSON of the limits in force
 	Elapsed      float64 // seconds the run has been going, earlier activations included
@@ -32,14 +32,14 @@ type PhysicsRun struct {
 // PhysicsActive says whether the run is going (working or reviewing).
 func (r PhysicsRun) PhysicsActive() bool { return r.State == "working" || r.State == "reviewing" }
 
-const physicsCols = `id, name, spec_path, run_dir, worker_session, manager_session, state, phase, sessions_done, tokens_used,
-	worker_model, manager_model, limits, elapsed_s, next_message, work_started, started, ended`
+const physicsCols = `id, name, spec_path, run_dir, agent_session, manager_session, state, phase, sessions_done, tokens_used,
+	agent_model, manager_model, limits, elapsed_s, next_message, work_started, started, ended`
 
 // CreatePhysicsRun stores a new run.
 func (s *Store) CreatePhysicsRun(ctx context.Context, r PhysicsRun) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO physics_runs (`+physicsCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.Name, r.SpecPath, r.RunDir, r.Worker, r.Manager, r.State, r.Phase, r.SessionsDone, r.Tokens,
-		r.WorkerModel, r.ManagerModel, r.Limits, r.Elapsed, r.NextMessage, boolInt(r.WorkStarted), formatTime(r.Started), nullTime(r.Ended))
+		r.ID, r.Name, r.SpecPath, r.RunDir, r.Agent, r.Manager, r.State, r.Phase, r.SessionsDone, r.Tokens,
+		r.AgentModel, r.ManagerModel, r.Limits, r.Elapsed, r.NextMessage, boolInt(r.WorkStarted), formatTime(r.Started), nullTime(r.Ended))
 	return err
 }
 
@@ -65,8 +65,8 @@ func scanPhysicsRun(row rowScanner) (PhysicsRun, error) {
 	var started string
 	var ended sql.NullString
 	var ws int
-	err := row.Scan(&r.ID, &r.Name, &r.SpecPath, &r.RunDir, &r.Worker, &r.Manager, &r.State, &r.Phase, &r.SessionsDone, &r.Tokens,
-		&r.WorkerModel, &r.ManagerModel, &r.Limits, &r.Elapsed, &r.NextMessage, &ws, &started, &ended)
+	err := row.Scan(&r.ID, &r.Name, &r.SpecPath, &r.RunDir, &r.Agent, &r.Manager, &r.State, &r.Phase, &r.SessionsDone, &r.Tokens,
+		&r.AgentModel, &r.ManagerModel, &r.Limits, &r.Elapsed, &r.NextMessage, &ws, &started, &ended)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PhysicsRun{}, ErrNotFound
 	}
@@ -90,9 +90,9 @@ func (s *Store) PhysicsRun(ctx context.Context, id string) (PhysicsRun, error) {
 	return scanPhysicsRun(s.db.QueryRowContext(ctx, `SELECT `+physicsCols+` FROM physics_runs WHERE id = ?`, id))
 }
 
-// PhysicsRunBySession is the run a worker or manager session belongs to.
+// PhysicsRunBySession is the run an agent or manager session belongs to.
 func (s *Store) PhysicsRunBySession(ctx context.Context, session string) (PhysicsRun, error) {
-	return scanPhysicsRun(s.db.QueryRowContext(ctx, `SELECT `+physicsCols+` FROM physics_runs WHERE worker_session = ? OR manager_session = ?`, session, session))
+	return scanPhysicsRun(s.db.QueryRowContext(ctx, `SELECT `+physicsCols+` FROM physics_runs WHERE agent_session = ? OR manager_session = ?`, session, session))
 }
 
 // PhysicsRuns lists the runs, newest first.

@@ -183,14 +183,14 @@ func TestFionaIdentity(t *testing.T) {
 	anyTime := prompt.FionaIdentity("play", nil, nil, nil)
 	hours := prompt.FionaIdentity("", &[2]int{20, 7}, nil, nil)
 	if !strings.HasPrefix(anyTime, "You are fiona, the front desk of this son-of-anton instance (play). ") ||
-		!strings.Contains(anyTime, "Workers here can run at any time.") {
+		!strings.Contains(anyTime, "Agents here can run at any time.") {
 		t.Fatalf("any time:\n%s", anyTime)
 	}
 	if !strings.HasPrefix(hours, "You are fiona, the front desk of this son-of-anton instance. ") ||
-		!strings.Contains(hours, "Workers here run only between 20:00 and 07:00.") || !strings.Contains(hours, "\"queued until 20:00\"") {
+		!strings.Contains(hours, "Agents here run only between 20:00 and 07:00.") || !strings.Contains(hours, "\"queued until 20:00\"") {
 		t.Fatalf("hours:\n%s", hours)
 	}
-	for _, want := range []string{"you cannot run commands", "They cannot see this machine.", "starting with \"[worker\"",
+	for _, want := range []string{"you cannot run commands", "They cannot see this machine.", "headed \"[agent\"",
 		"Do not call relay status to wait for it", "If you have not checked, say so instead of agreeing.", "it is read on a phone"} {
 		if !strings.Contains(anyTime, want) {
 			t.Errorf("fiona's block lacks %q", want)

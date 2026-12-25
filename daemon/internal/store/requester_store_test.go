@@ -1,7 +1,7 @@
 package store_test
 
 // In a group chat several people share, a queued message keeps who it is
-// from, and a worker keeps whom it works for until its owner changes.
+// from, and an agent keeps whom it works for until its owner changes.
 
 import (
 	"testing"
@@ -28,11 +28,11 @@ func TestAQueuedMessageKeepsItsSenders(t *testing.T) {
 	}
 }
 
-func TestAWorkersRequesterGoesWithItsOwner(t *testing.T) {
+func TestAnAgentsRequesterGoesWithItsOwner(t *testing.T) {
 	st := newStore(t)
 	w, _ := st.CreateSession(ctx, store.Session{Kind: "interactive", Owner: "signal:group:g"})
 	if who, err := st.Requester(ctx, w.ID); err != nil || who != nil {
-		t.Fatalf("a new worker works for %q, %v", who, err)
+		t.Fatalf("a new agent works for %q, %v", who, err)
 	}
 	if err := st.SetRequester(ctx, w.ID, []string{"Alice"}); err != nil {
 		t.Fatal(err)
@@ -41,13 +41,13 @@ func TestAWorkersRequesterGoesWithItsOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	if who, err := st.Requester(ctx, w.ID); err != nil || !equal(who, []string{"Bob"}) {
-		t.Fatalf("the worker works for %q, %v", who, err)
+		t.Fatalf("the agent works for %q, %v", who, err)
 	}
 	if err := st.SetOwner(ctx, w.ID, "signal:group:h"); err != nil {
 		t.Fatal(err)
 	}
 	if who, err := st.Requester(ctx, w.ID); err != nil || who != nil {
-		t.Fatalf("after a new owner the worker works for %q, %v", who, err)
+		t.Fatalf("after a new owner the agent works for %q, %v", who, err)
 	}
 	if who, err := st.Requester(ctx, "nope"); err != nil || who != nil {
 		t.Fatalf("an unknown session works for %q, %v", who, err)

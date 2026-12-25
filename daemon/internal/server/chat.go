@@ -39,7 +39,7 @@ const (
 	typingEvery  = 5 * time.Second
 	quoteMax     = 500
 	queuedAck    = "Got it. This will be handled after the current task is done."
-	commandsHelp = "/new, /stop, /status, /model, /sendnow, /sendall, /approve, /deny, /image"
+	commandsHelp = "/new, /stop, /status, /model, /sendnow, /sendall, /approve, /deny, /image, /fiona, /agents"
 	imageUsage   = "Use /image [WIDTHxHEIGHT] and what to draw, such as /image 1536x1024 a lighthouse at dusk; " +
 		"send pictures with it to change them, saying what to change. It goes to the image model as you typed it; " +
 		"no chat model reads it."
@@ -138,6 +138,7 @@ type chatState struct {
 	sessMu sync.Mutex // picking, creating and replacing the chat's session
 
 	mu      sync.Mutex
+	mode    string // modeFiona or modeAgents (see agents.go)
 	pending []pendingReq
 	ackAt   time.Time
 	typing  context.CancelFunc
@@ -164,8 +165,13 @@ func (h *chatHub) state(stamp string) *chatState {
 	if cs, ok := h.chats[stamp]; ok {
 		return cs
 	}
-	cs := &chatState{hub: h, stamp: stamp, to: replyTarget(stamp), out: new(outbox), work: new(outbox), cmds: new(outbox),
+	cs := &chatState{hub: h, stamp: stamp, to: replyTarget(stamp), mode: modeFiona, out: new(outbox), work: new(outbox), cmds: new(outbox),
 		pics: new(outbox)}
+	if m, err := h.srv.st.ChatMode(h.srv.base, stamp); err == nil && m != "" {
+		cs.mode = m
+	} else if err != nil {
+		log.Printf("signal: %s's mode: %v", stamp, err)
+	}
 	for _, o := range []*outbox{cs.out, cs.work, cs.cmds, cs.pics} {
 		h.wg.Add(1)
 		go func() {
@@ -351,7 +357,7 @@ func (k *chatLink) question(id string, q tools.Question) { k.cs.askQuestion(k.l,
 func (k *chatLink) closed(id string) { k.cs.dropPending(id) }
 
 // askApproval puts an approval of session l to the chat; prefix leads the
-// message (a worker's approvals say whose they are). An id already asked is
+// message (an agent's approvals say whose they are). An id already asked is
 // not asked again.
 func (cs *chatState) askApproval(l *live, id string, req approval.Request, choices []string, prefix string) {
 	cs.mu.Lock()
@@ -576,7 +582,7 @@ func (s *Server) chatRunner(r *agent.Runner, stamp string, l *live) {
 	}
 	r.Prompt = func(ctx context.Context, ss store.Session) (string, error) {
 		var hours *[2]int
-		start, end, ok, warn := s.cfg.WorkerHours()
+		start, end, ok, warn := s.cfg.AgentHours()
 		if ok {
 			hours = &[2]int{start, end}
 		}
@@ -735,7 +741,13 @@ func (h *chatHub) handle(data []byte) {
 		ts := in.Timestamp
 		if name == "sendnow" {
 			text, who := fromSender(in, args), senders(in)
-			cs.cmds.push(func() { h.sendnow(cs, text, ts, who) })
+			cs.cmds.push(func() {
+				if cs.getMode() == modeAgents {
+					h.agentSendNow(cs, text, ts, who)
+					return
+				}
+				h.sendnow(cs, text, ts, who)
+			})
 			return
 		}
 		if name == "image" {
@@ -767,7 +779,8 @@ func parseCommand(text string) (name, args string, ok bool) {
 var commandWord = regexp.MustCompile(`^/[A-Za-z]+$`)
 
 // message handles an ordinary message: it answers a waiting approval or
-// question, or becomes a turn (or a queued turn).
+// question, or becomes a turn (or a queued turn); in agents mode it goes to
+// the agent bound to the chat instead of fiona.
 func (h *chatHub) message(cs *chatState, in signal.Inbound) {
 	if len(in.Attachments) == 0 && h.answerWaiting(cs, in.Text) {
 		return
@@ -776,13 +789,17 @@ func (h *chatHub) message(cs *chatState, in signal.Inbound) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	// A chat has no picker: its model being down is told as a chat message,
-	// at most once per outage.
-	h.warnDown(cs, h.chatSessionModel(cs))
 	var sentAt time.Time
 	if in.Timestamp > 0 {
 		sentAt = time.UnixMilli(in.Timestamp).In(prompt.LocalZone())
 	}
+	if cs.getMode() == modeAgents {
+		h.sendBoundAgent(cs, text, images, sentAt, senders(in), false)
+		return
+	}
+	// A chat has no picker: its model being down is told as a chat message,
+	// at most once per outage.
+	h.warnDown(cs, h.chatSessionModel(cs))
 	h.deliver(cs, text, images, false, sentAt, senders(in))
 }
 
@@ -799,6 +816,19 @@ func (h *chatHub) read(cs *chatState, in signal.Inbound) {
 	var sentAt time.Time
 	if in.Timestamp > 0 {
 		sentAt = time.UnixMilli(in.Timestamp).In(prompt.LocalZone())
+	}
+	if cs.getMode() == modeAgents {
+		// Talking to an agent: chatter the chat is not mentioned in is read
+		// into that agent's conversation, not fiona's.
+		if w, ok := h.srv.boundAgent(h.srv.base, cs.stamp); ok {
+			if l, err := h.srv.load(h.srv.base, w.ID); err == nil {
+				if err := l.readAt(text, sentAt, images); err == nil {
+					h.srv.maybeUnload(l)
+					return
+				}
+			}
+		}
+		return
 	}
 	s := h.srv
 	cs.sessMu.Lock()
@@ -1289,14 +1319,28 @@ func (h *chatHub) current(cs *chatState) (*live, string) {
 }
 
 func (h *chatHub) command(cs *chatState, name, args string, ts int64) {
+	agents := cs.getMode() == modeAgents
 	switch name {
+	case "fiona":
+		h.setMode(cs, modeFiona)
+		cs.say("Fiona here.")
+	case "agents":
+		h.agentsCommand(cs, args)
 	case "stop":
+		if agents {
+			h.agentStop(cs)
+			return
+		}
 		if l, _ := h.current(cs); l != nil && l.stopChat() {
 			cs.say("Stopped. The session is still here if you want to carry on.")
 		} else {
 			cs.say(nothingToStop)
 		}
 	case "new":
+		if agents {
+			cs.say("In agent mode /new does not apply: /agents new <directory> starts an agent; /fiona goes back to fiona.")
+			return
+		}
 		cs.sessMu.Lock()
 		l, _ := h.current(cs)
 		err := h.srv.st.SetChatSession(h.srv.base, cs.stamp, "")
@@ -1310,10 +1354,22 @@ func (h *chatHub) command(cs *chatState, name, args string, ts int64) {
 		}
 		cs.say("Fresh session started.")
 	case "sendall":
+		if agents {
+			h.agentSendAll(cs)
+			return
+		}
 		h.sendall(cs)
 	case "model":
+		if agents {
+			cs.say(h.agentModelCommand(cs, args))
+			return
+		}
 		cs.say(h.modelCommand(cs, args))
 	case "status":
+		if agents {
+			h.agentStatusCmd(cs, "")
+			return
+		}
 		cs.say(h.status(cs))
 	case "approve":
 		always, idTok := false, ""

@@ -45,9 +45,9 @@ func TestFionaIsTheChatsIdentity(t *testing.T) {
 	}
 }
 
-func TestWorkerHoursAndNoInstanceName(t *testing.T) {
+func TestAgentHoursAndNoInstanceName(t *testing.T) {
 	fake := fakellm.New(t, fakellm.Turn{Content: "hi"})
-	r := newChatRig(t, fake, "[relay]\nworker_hours = [20, 7]\n")
+	r := newChatRig(t, fake, "[relay]\nagent_hours = [20, 7]\n")
 	r.say("hello")
 	r.reply(sigGroup, "hi")
 	sys := systemPrompt(t, fake, 0)

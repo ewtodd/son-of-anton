@@ -33,7 +33,7 @@ func toolMsg(id, name, content string) report.Message {
 	return report.Message{Role: "tool", ToolCallID: id, ToolName: name, Content: content}
 }
 
-// fixture is a worker's session: two requests, a background receipt, tool
+// fixture is an agent's session: two requests, a background receipt, tool
 // calls of every kind of output, a subagent its task call names, and one no
 // call names.
 func fixture(t *testing.T) report.Session {

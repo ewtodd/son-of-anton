@@ -277,6 +277,9 @@ func (m *model) record(text string) {
 }
 
 func (m *model) ctrlC() tea.Cmd {
+	if m.role == "viewer" && !m.o.View {
+		return m.quit(false) // handed to Signal: this terminal is only watching
+	}
 	if m.busy() {
 		if time.Since(m.lastCtrlC) < 2*time.Second {
 			return m.quit(true)
@@ -300,21 +303,22 @@ func (m *model) scroll(dir int) {
 	m.scrollBy(dir * max(rows-1, 1))
 }
 
-// lostDriverNote says why the TUI closed: by is "chat" when fiona took the
+// lostDriverNote says why the TUI closed: by is "chat" when Signal took the
 // session, "" when another terminal did.
 func lostDriverNote(by, id string) string {
 	who := "Another terminal"
 	if by == "chat" {
-		who = "fiona"
+		who = "Signal"
 	}
 	return who + " took over session " + id + ", so this terminal closed. The session carries on in soa-d.\n" +
 		"To take it back: son-of-anton -r " + id
 }
 
-// handoffNote is what the terminal shows after /handoff.
+// handoffNote is what the terminal shows after /handoff: this TUI stays open
+// watching and Signal drives the session.
 func handoffNote(id string) string {
-	return "Handed session " + id + " to fiona, who will report in Signal.\n" +
-		"To take it back: son-of-anton -r " + id
+	return "Handed session " + id + " to Signal; Signal will message you when the session needs you.\n" +
+		"This terminal stays open watching. /pickup takes it back (or son-of-anton -r " + id + ")."
 }
 
 // leave quits, asking first what becomes of a running turn. A viewer is only

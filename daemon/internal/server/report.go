@@ -1,6 +1,6 @@
 package server
 
-// relay report: fiona sends a worker's session to the chat as a PDF
+// relay report: fiona sends an agent's session to the chat as a PDF
 // (daemon/phases/13-reports.md).
 
 import (
@@ -18,12 +18,12 @@ import (
 // reportDepth is how many levels of subagents a report goes down.
 const reportDepth = 3
 
-// relayReport renders the worker's report and sends it to the chat; it
+// relayReport renders the agent's report and sends it to the chat; it
 // returns once the message has gone, so the result says what happened.
 func (s *Server) relayReport(ctx context.Context, stamp string, w store.Session) string {
 	rs, err := s.reportSession(ctx, w, reportDepth)
 	if err != nil {
-		return relayFail("reading the worker: " + err.Error())
+		return relayFail("reading the agent: " + err.Error())
 	}
 	pdf, err := report.Render(ctx, rs, prompt.LocalZone())
 	if err != nil {

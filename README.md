@@ -105,19 +105,35 @@ which tool replaced it.
 Each instance answers its own Signal groups (all can share one signal-cli
 number). The chat's agent is **fiona**, the front desk: she answers, looks
 things up, reads images and keeps her own notes and memory, and hands real
-work (code, files, commands) to a **worker**, a terminal session in the
-directory you name, through her `relay` tool. Workers keep
-`[relay] worker_hours`; their approvals and questions come to the chat as
-`/approve <id>` and `/deny <id>`. A worker is just a session with no terminal
-attached: `/resume` in the terminal UI, or `son-of-anton -r`, takes one over;
-`son-of-anton -r ID --view` only watches it, and leaves it to fiona.
-Ask fiona for a report of a worker and she sends its PDF to the chat.
+work (code, files, commands) to an **agent**, a terminal session in the
+directory you name, through her `relay` tool. Agents keep
+`[relay] agent_hours` (`relay.worker_hours` is still read as its old name);
+their approvals and questions come to the chat as `/approve <id>` and
+`/deny <id>`, and their results are posted straight to the chat as messages
+headed `[agent <title> (<id>) finished]` (or plainly, when the chat is in
+agents mode talking to that agent), with no chat model in between. An agent
+is just a session with no terminal attached: `/resume` in the terminal UI, or
+`son-of-anton -r`, takes one over; `son-of-anton -r ID --view` only watches
+it, and leaves it to fiona. Ask fiona for a report of an agent and she sends
+its PDF to the chat.
+
+`/agents` puts fiona aside and the chat's messages go straight to the agent
+bound to it; `/agents list` shows the agents it can drive, `/agents use
+<number|id|title>` selects one, `/agents new <directory>` starts one there,
+and `/agents status`, `/agents stop` and `/agents detach` manage it. `/fiona`
+goes back to fiona. `/status`, `/model`, `/stop`, `/sendnow` and `/sendall`
+act on the bound agent in agents mode. The mode is kept per chat and survives
+a restart.
+
 On a single-user instance it works the other way too: fiona can see your
 terminal sessions and continue one from the chat, in place. If a terminal still
 has it open, that terminal closes and prints how to take the session back.
-`/handoff` does the same from the terminal: it gives fiona the session, so its
-reports and approvals reach you in Signal. Quitting the terminal UI during a
-turn asks whether to stop the turn or leave it running.
+`/handoff` gives the session to Signal from the terminal and leaves the
+terminal open watching: Signal gets its approvals, questions and results (so
+fiona texts you when it needs you), and Signal messages go to it. `/pickup`
+(or `/resume`, or `son-of-anton -r`) takes it back and lets the chat go of it.
+Quitting the terminal UI during a turn asks whether to stop the turn or leave
+it running.
 
 In a group, `[platforms.signal] require_mention = true` has fiona answer only
 when she is tagged. Add `read_unmentioned = true` and she still reads every
@@ -130,14 +146,15 @@ then, so the tagged reply does not wait on it.
 With `[gateway] group_sessions_per_user = false` a group shares one
 conversation: each message reaches fiona with its sender's name, and her turn
 ends with a line naming whom to answer (`[Reply to Alice.]`), which the chat
-never sees. A worker started or fed from there works for whoever sent to it
-last: its reports say `finished, for Alice`, and its approvals and questions
-start `Worker <title> (for Alice):`.
+never sees. An agent started or fed from there works for whoever sent to it
+last: its result messages say `finished, for Alice`, and its approvals and
+questions start `Agent <title> (for Alice):`.
 
 fiona runs on `gateway.model` (here maitred's `fiona` route: whatever eklow
 serves) and falls back to `model.default` when it is down. Each message tells
 her which model answered the last one. In a chat: `/new`, `/stop`, `/status`,
-`/model [name|default]`, `/sendnow`, `/sendall`, `/approve`, `/deny`. When her
+`/model [name|default]`, `/sendnow`, `/sendall`, `/approve`, `/deny`, `/fiona`,
+`/agents`. When her
 model is not being served, the chat is told once per outage —
 `<model> is not being served; asking son-of-anton` where she falls back to
 `model.default`, `<model> is not being served; pick another model` where she
@@ -150,7 +167,7 @@ set one; a `Task` call may pin `model` for that call.
 With `[checker]`, a reply from one of its `models` is read by a small judge
 (a laya-style `/v1/systemone` endpoint) before it reaches the chat: one that
 claims an action no tool call made, answers a question about a job, file or
-worker without checking it, or answers an earlier topic goes back to the model
+agent without checking it, or answers an earlier topic goes back to the model
 with a note, at most `max_retries` (2) times. Neither the draft nor the note is
 kept. A checker that is down lets the reply through. With `log_only = true` it
 sends nothing back and only logs what it would have, and with `record = true`
@@ -215,7 +232,7 @@ users.users.e-play.extraGroups = [ "soa-viewers" ];
 ```
 
 ```
-son-of-anton view ricky                 the workers (--all: every kind but chats)
+son-of-anton view ricky                 the agents (--all: every kind but chats)
 son-of-anton view ricky ID              one session in the terminal UI, read-only and live
 son-of-anton view ricky show ID         its transcript, printed (pipe it anywhere)
 son-of-anton view ricky report ID       the same as a PDF (-o FILE)
@@ -230,7 +247,7 @@ refuses everything on it but listing, reading and following sessions
 (`hello`, `session.list`, `session.history`, `session.children`,
 `session.attach` as a viewer, `session.detach`, `model.list`, `physics.list`,
 `physics.watch`). A viewer is never a session's driver, so
-a worker it watches still reports to fiona, asks her for approvals and keeps
+an agent it watches still reports to fiona, asks her for approvals and keeps
 its hours. Chats are not visible, as on the owner's socket. Default `null`: no
 view socket. The group is created if nothing else defines it, and must not be
 the instance's own `group`, whose members can already read and write the home.

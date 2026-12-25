@@ -1,10 +1,10 @@
 package server
 
 // The controller of a physics run (phase 11c). One goroutine drives a run:
-// it starts each work session as one turn of the worker session, writes the
+// it starts each work session as one turn of the agent session, writes the
 // session's log and commits at its end, has the manager session review it
 // (one turn, ending with the review tool), sends the feedback back to the
-// same worker session, and scores the run when it is accepted or out of
+// same agent session, and scores the run when it is accepted or out of
 // budget. The sessions are ordinary live sessions pinned loaded for the run;
 // the controller learns of their usage and tool calls through the hooks in
 // live.onAgentLocked, which run with the session's lock held and so only
@@ -39,11 +39,11 @@ type physRun struct {
 	lim      physics.Limits
 	repo     physics.Repo
 	events   *physics.EventLog
-	fs       *sandbox.FS   // the only way the daemon touches the run directory once the worker exists
+	fs       *sandbox.FS   // the only way the daemon touches the run directory once the agent exists
 	done     chan struct{} // closed when the run ends or is interrupted
 
 	callsPath, linesPath string
-	worker, manager      *live
+	agent, manager       *live
 
 	mu         sync.Mutex
 	rec        store.PhysicsRun
@@ -186,7 +186,7 @@ func (r *physRun) stopRequested() bool {
 
 // ---- the hooks (the session's lock is held) ----
 
-// assess decides, under r.mu, what the limits ask of the worker now: steer it
+// assess decides, under r.mu, what the limits ask of the agent now: steer it
 // with the budget message, or stop its turn. Tokens of a work session: steer
 // at 90%, stop at 125%. The total tokens and the hours: steer when spent,
 // stop at 125% of the tokens and 110% of the hours.
@@ -215,7 +215,7 @@ func (r *physRun) assess() (steer, stop bool) {
 	return steer, false
 }
 
-// applyStop ends the worker's turn at the next safe point, running commands
+// applyStop ends the agent's turn at the next safe point, running commands
 // allowed to finish (l.mu held).
 func (r *physRun) applyStop(l *live) {
 	r.mu.Lock()
@@ -240,7 +240,7 @@ func (r *physRun) onUsage(l *live, u *provider.Usage, d time.Duration, finish st
 	used := max(0, u.PromptTokens-u.CachedTokens) + u.CompletionTokens
 	r.rec.Tokens += used
 	var steer, stop bool
-	if l.agent == "worker" {
+	if l.agent == "agent" {
 		r.sessionTok += used
 		steer, stop = r.assess()
 		if steer {
@@ -274,7 +274,7 @@ func (r *physRun) onToolEnd(l *live, callID, tool, result string, d time.Duratio
 		fields["exit_code"] = *code
 	}
 	r.events.Add("tool_call", fields)
-	if l.agent == "worker" {
+	if l.agent == "agent" {
 		c := physics.Call{Session: r.session, Tool: tool, Summary: callSummary(tool, pc.args), Duration: d.Seconds(), Output: out, ExitCode: code}
 		if b, err := json.Marshal(c); err == nil {
 			if f, err := os.OpenFile(r.callsPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
@@ -283,7 +283,7 @@ func (r *physRun) onToolEnd(l *live, callID, tool, result string, d time.Duratio
 			}
 		}
 	}
-	steer := r.pending && l.agent == "worker"
+	steer := r.pending && l.agent == "agent"
 	if steer {
 		r.pending = false
 	}
@@ -346,7 +346,7 @@ const (
 
 func (r *physRun) loop() {
 	var err error
-	if r.worker, err = r.pin(r.rec.Worker); err == nil {
+	if r.agent, err = r.pin(r.rec.Agent); err == nil {
 		r.manager, err = r.pin(r.rec.Manager)
 	}
 	if err != nil {
@@ -395,7 +395,7 @@ func (r *physRun) tick(stop <-chan struct{}) {
 		r.mu.Lock()
 		l := r.cur
 		var steer, stop bool
-		if l != nil && l.agent == "worker" {
+		if l != nil && l.agent == "agent" {
 			steer, stop = r.assess()
 		}
 		r.mu.Unlock()
@@ -485,7 +485,7 @@ func (r *physRun) workStep() (step, string) {
 	r.save()
 	r.say(fmt.Sprintf("work session %d started", n))
 
-	te, err := r.runTurn(r.worker, msg, func() {
+	te, err := r.runTurn(r.agent, msg, func() {
 		r.mu.Lock()
 		r.rec.WorkStarted = true
 		r.mu.Unlock()
@@ -498,7 +498,7 @@ func (r *physRun) workStep() (step, string) {
 		return stepInterrupted, ""
 	}
 	if te.status == "error" {
-		return stepInterrupted, "the worker's turn failed: " + te.errMsg
+		return stepInterrupted, "the agent's turn failed: " + te.errMsg
 	}
 	if err := r.endWorkSession(n); err != nil {
 		return stepInterrupted, err.Error()
@@ -521,13 +521,13 @@ func (r *physRun) startSession(n int) {
 // endWorkSession writes logs/session-N.md, checks RESULTS.txt's format and
 // commits, and moves the run to its review.
 func (r *physRun) endWorkSession(n int) error {
-	// The run directory is the worker's: every access is beneath it. A refused
+	// The run directory is the agent's: every access is beneath it. A refused
 	// write (a symlink planted where the log goes) leaves no log; the run goes on.
 	log := physics.SessionLog(n, r.readCalls(n))
 	if _, _, err := r.fs.WriteAtomic(filepath.Join(r.rec.RunDir, "logs", fmt.Sprintf("session-%d.md", n)), log); err != nil {
 		r.say(fmt.Sprintf("logs/session-%d.md was not written: %v", n, err))
 	}
-	first := strings.TrimSpace(strings.SplitN(strings.TrimSpace(r.closing(r.rec.Worker)), "\n", 2)[0])
+	first := strings.TrimSpace(strings.SplitN(strings.TrimSpace(r.closing(r.rec.Agent)), "\n", 2)[0])
 	if rr := []rune(first); len(rr) > 200 {
 		first = string(rr[:200])
 	}
@@ -573,7 +573,7 @@ func (r *physRun) reviewStep() (step, string) {
 	r.verdict, r.feedback = "", ""
 	r.mu.Unlock()
 	check := r.formatCheck()
-	msg := physics.ReviewMessage(n, r.lim.MaxSessions, r.closing(r.rec.Worker), check)
+	msg := physics.ReviewMessage(n, r.lim.MaxSessions, r.closing(r.rec.Agent), check)
 
 	te, err := r.runTurn(r.manager, msg, nil)
 	if err != nil {
@@ -641,7 +641,7 @@ func (r *physRun) release() {
 		close(r.ticking)
 		r.ticking = nil
 	}
-	for _, l := range []*live{r.worker, r.manager} {
+	for _, l := range []*live{r.agent, r.manager} {
 		if l != nil {
 			l.mu.Lock()
 			l.run, l.pinned = nil, false

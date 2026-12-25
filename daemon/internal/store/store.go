@@ -261,11 +261,22 @@ UPDATE schema_version SET version = 19;`,
 );
 UPDATE schema_version SET version = 20;`,
 	// v21: in a group chat several people share, who a queued message is
-	// from, and whom a worker works for, so a turn that runs from the queue
-	// and a worker's report name them after a restart.
+	// from, and whom an agent works for, so a turn that runs from the queue
+	// and an agent's report name them after a restart.
 	`ALTER TABLE queue ADD COLUMN senders TEXT;
 ALTER TABLE sessions ADD COLUMN requester TEXT;
 UPDATE schema_version SET version = 21;`,
+	// v22: agents, not workers. The physics run's work session and model take
+	// the new name, the stored role of its sessions follows, and a chat
+	// remembers whether fiona or its agents answer it.
+	`CREATE TABLE chat_modes (
+	chat TEXT PRIMARY KEY,
+	mode TEXT NOT NULL
+);
+ALTER TABLE physics_runs RENAME COLUMN worker_session TO agent_session;
+ALTER TABLE physics_runs RENAME COLUMN worker_model TO agent_model;
+UPDATE sessions SET agent = 'agent' WHERE agent = 'worker';
+UPDATE schema_version SET version = 22;`,
 }
 
 func migrate(db *sql.DB) error {

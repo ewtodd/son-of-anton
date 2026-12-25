@@ -19,7 +19,7 @@ type Limits struct {
 }
 
 // EventLog appends the run's EVENT_LOG.jsonl through the confined opener:
-// the worker controls the run directory, so the path may be a symlink.
+// the agent controls the run directory, so the path may be a symlink.
 type EventLog struct {
 	mu   sync.Mutex
 	fs   *sandbox.FS

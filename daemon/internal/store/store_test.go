@@ -227,8 +227,8 @@ func TestPhysicsRuns(t *testing.T) {
 	if v, err := st.SchemaVersion(); err != nil || v < 16 {
 		t.Fatalf("schema version %d, %v", v, err)
 	}
-	r := store.PhysicsRun{ID: "20261103_010203_p_m", Name: "p", SpecPath: "/h/physics/x.toml", RunDir: "/w/x", Worker: "sw", Manager: "sm", State: "working",
-		WorkerModel: "m", ManagerModel: "m2", Limits: `{"max_sessions":8}`, Started: time.Now(), NextMessage: "go"}
+	r := store.PhysicsRun{ID: "20261103_010203_p_m", Name: "p", SpecPath: "/h/physics/x.toml", RunDir: "/w/x", Agent: "sw", Manager: "sm", State: "working",
+		AgentModel: "m", ManagerModel: "m2", Limits: `{"max_sessions":8}`, Started: time.Now(), NextMessage: "go"}
 	if err := st.CreatePhysicsRun(ctx, r); err != nil {
 		t.Fatal(err)
 	}

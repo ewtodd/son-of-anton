@@ -9,18 +9,18 @@ import (
 	"github.com/ewtodd/son-of-anton/daemon/internal/fakellm"
 )
 
-func TestAnUnchangedWorkerStatusSaysSo(t *testing.T) {
+func TestAnUnchangedAgentStatusSaysSo(t *testing.T) {
 	dir := t.TempDir()
 	hold := make(chan struct{})
 	t.Cleanup(func() { close(hold) })
-	var worker string
+	var agent string
 	status := func(id string) fakellm.ToolCall {
-		return fakellm.ToolCall{ID: id, Name: "relay", ArgumentsFunc: func() string { return `{"action":"status","session":"` + worker + `"}` }}
+		return fakellm.ToolCall{ID: id, Name: "relay", ArgumentsFunc: func() string { return `{"action":"status","session":"` + agent + `"}` }}
 	}
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "long job"})}},
 		fakellm.Turn{When: asFiona, Content: "Started."},
-		fakellm.Turn{When: asWorker, Content: "working", Release: hold},
+		fakellm.Turn{When: asAgent, Content: "working", Release: hold},
 		// chat A: first status, the same again, then a change, then the same again
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{status("s1")}},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{status("s2")}},
@@ -35,8 +35,8 @@ func TestAnUnchangedWorkerStatusSaysSo(t *testing.T) {
 	r := newChatRig(t, fake, singleUser)
 	r.say("start the long job")
 	r.reply(sigGroup, "Started.")
-	worker = toolResult(t, fake, "r1")["worker"].(string)
-	waitUntil(t, "the worker's request", func() bool { return requestWith(t, fake, asWorker) >= 0 })
+	agent = toolResult(t, fake, "r1")["agent"].(string)
+	waitUntil(t, "the agent's request", func() bool { return requestWith(t, fake, asAgent) >= 0 })
 	r.say("how is it going?")
 	r.reply(sigGroup, "Polled.")
 
@@ -45,7 +45,7 @@ func TestAnUnchangedWorkerStatusSaysSo(t *testing.T) {
 		t.Fatalf("the first status = %v", s1)
 	}
 	note, _ := s2["note"].(string)
-	if s2["success"] != true || s2["unchanged"] != true || s2["state"] != "running" || s2["worker"] != worker ||
+	if s2["success"] != true || s2["unchanged"] != true || s2["state"] != "running" || s2["agent"] != agent ||
 		!strings.Contains(note, "Nothing has changed") || !strings.Contains(note, "ago") ||
 		!strings.Contains(note, "notification") || !strings.Contains(note, "End your turn now") || s2["queued"] != nil {
 		t.Fatalf("an unchanged status = %v", s2)
@@ -57,7 +57,7 @@ func TestAnUnchangedWorkerStatusSaysSo(t *testing.T) {
 		t.Fatalf("a repeat after the change = %v", s4)
 	}
 
-	r.sayIn(sigGroup2, "and the worker?")
+	r.sayIn(sigGroup2, "and the agent?")
 	r.reply(sigGroup2, "B looked.")
 	if b := toolResult(t, fake, "b1"); b["unchanged"] != nil || b["state"] != "running" || b["queued"] == nil {
 		t.Fatalf("another chat's first status = %v", b)

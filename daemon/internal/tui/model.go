@@ -572,6 +572,11 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		}
 		m.role = str(p, "as")
 		if m.role == "viewer" && !m.quitting {
+			if str(p, "by") == "handoff" {
+				// /handoff leaves this terminal open watching; /pickup takes it back.
+				m.modals = nil
+				return nil
+			}
 			m.exitNote = lostDriverNote(str(p, "by"), m.sess.ID)
 			return m.quit(false)
 		}
@@ -579,7 +584,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		m.feed.note(str(p, "text"), str(p, "level") == "info")
 	case "approval.request", "question.request":
 		md := newModal(ev.Kind, p)
-		md.readOnly = m.o.View
+		md.readOnly = m.o.View || m.role == "viewer"
 		if cs := str(p, "child_session"); cs != "" && !md.question {
 			md.title = m.kidTitle(cs) + ": " + md.title
 		}
@@ -644,7 +649,7 @@ func (m *model) tryReconnect() tea.Cmd {
 		defer cancel()
 		var res attachResult
 		params := map[string]any{"session": sid, "after_seq": after}
-		if err := attachSession(ctx, c, params, &res, view); err != nil {
+		if err := attachSession(ctx, c, params, &res, view || m.role == "viewer"); err != nil {
 			_ = c.Close()
 			return reconnectedMsg{err: err}
 		}

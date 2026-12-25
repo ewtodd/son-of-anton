@@ -38,7 +38,7 @@ var (
 	viewRefused = []string{"session.create", "session.rename", "session.delete",
 		"physics.run", "physics.stop", "physics.resume",
 		"turn.send", "turn.interrupt", "queue.steer", "queue.remove", "queue.clear",
-		"approval.answer", "question.answer", "session.set", "command.run", "session.handoff"}
+		"approval.answer", "question.answer", "session.set", "command.run", "session.handoff", "session.pickup"}
 )
 
 // dispatchMethods reads, from methods.go's source, every method name a case
@@ -187,6 +187,7 @@ func TestAViewerCanDoNothingElse(t *testing.T) {
 		"session.set":     {"session": id, "mode": "yolo", "title": "hijacked"},
 		"command.run":     {"session": id, "name": "stop"},
 		"session.handoff": {"session": id},
+		"session.pickup":  {"session": id},
 	}
 	for _, m := range viewRefused {
 		p, ok := params[m]
@@ -338,7 +339,7 @@ func TestViewConnectionsAreCapped(t *testing.T) {
 
 // ---- a viewer changes nothing ----
 
-func TestAViewerLeavesAWorkerToItsChat(t *testing.T) {
+func TestAViewerLeavesAnAgentToItsChat(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "f.txt")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
@@ -346,12 +347,11 @@ func TestAViewerLeavesAWorkerToItsChat(t *testing.T) {
 	}
 	var desk string
 	fake := fakellm.New(t,
-		fakellm.Turn{When: asWorker, Content: "desk work done"},
+		fakellm.Turn{When: asAgent, Content: "desk work done"},
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relaySendTo("r1", &desk, "make f.txt writable")}},
 		fakellm.Turn{When: asFiona, Content: "Sent."},
-		fakellm.Turn{When: asWorker, ToolCalls: []fakellm.ToolCall{bashCall("c1", "chmod 777 f.txt")}},
-		fakellm.Turn{When: asWorker, Content: "it is writable"},
-		fakellm.Turn{When: workerNotice, Content: "f.txt is writable."},
+		fakellm.Turn{When: asAgent, ToolCalls: []fakellm.ToolCall{bashCall("c1", "chmod 777 f.txt")}},
+		fakellm.Turn{When: asAgent, Content: "it is writable"},
 	)
 	// Single-user: a terminal driving the session would take the chat's
 	// reports and approvals; a viewer must not.
@@ -367,9 +367,9 @@ func TestAViewerLeavesAWorkerToItsChat(t *testing.T) {
 		t.Fatalf("the viewer sees the approval: %v", req)
 	}
 	v.fails("approval.answer", map[string]any{"session": desk, "approval_id": str(req, "approval_id"), "choice": "once"}, codeReadOnly)
-	r.replyLike(sigGroup, "Worker ", "⚠️ Permission requested", "chmod 777")
+	r.replyLike(sigGroup, "Agent ", "⚠️ Permission requested", "chmod 777")
 	r.say("/approve")
-	r.reply(sigGroup, "f.txt is writable.")
+	r.replyLike(sigGroup, "[agent ", "finished]", "it is writable")
 	if fi, _ := os.Stat(f); fi.Mode().Perm() != 0o777 {
 		t.Fatal("the chat's approval ran the command")
 	}
@@ -383,34 +383,34 @@ func TestAViewerLeavesAWorkerToItsChat(t *testing.T) {
 	v.none("role", 100*time.Millisecond)
 }
 
-func TestAViewerDoesNotOpenWorkerHours(t *testing.T) {
+func TestAViewerDoesNotOpenAgentHours(t *testing.T) {
 	t.Setenv("SON_OF_ANTON_TIMEZONE", "UTC")
 	dir := t.TempDir()
 	h := time.Now().UTC().Hour()
 	start, end := (h+2)%24, (h+3)%24
-	var worker string
+	var agent string
 	fake := fakellm.New(t,
 		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relayCall("r1", map[string]any{"action": "send", "new_in": dir, "message": "later please"})}},
 		fakellm.Turn{When: asFiona, Content: "Queued."},
-		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relaySendTo("r2", &worker, "and this too")}},
+		fakellm.Turn{When: asFiona, ToolCalls: []fakellm.ToolCall{relaySendTo("r2", &agent, "and this too")}},
 		fakellm.Turn{When: asFiona, Content: "Queued again."},
 	)
-	r := newChatRig(t, fake, fmt.Sprintf("[relay]\nworker_hours = [%d, %d]\n", start, end))
+	r := newChatRig(t, fake, fmt.Sprintf("[relay]\nagent_hours = [%d, %d]\n", start, end))
 	r.say("do it tonight")
 	r.reply(sigGroup, "Queued.")
-	worker = toolResult(t, fake, "r1")["worker"].(string)
+	agent = toolResult(t, fake, "r1")["agent"].(string)
 
 	v := r.h.dialView()
-	v.attach(worker, "viewer")
+	v.attach(agent, "viewer")
 	r.say("and this too, tonight")
 	r.reply(sigGroup, "Queued again.")
 	want := fmt.Sprintf("queued until %02d:00", start)
 	if q := toolResult(t, fake, "r2"); q["status"] != "queued" || q["when"] != want {
-		t.Fatalf("a send to a watched worker outside its hours = %v; want queued, %q", q, want)
+		t.Fatalf("a send to a watched agent outside its hours = %v; want queued, %q", q, want)
 	}
 	v.none("turn.start", 400*time.Millisecond)
-	if requestWith(t, fake, asWorker) >= 0 {
-		t.Fatal("a viewer let a worker run outside its hours")
+	if requestWith(t, fake, asAgent) >= 0 {
+		t.Fatal("a viewer let an agent run outside its hours")
 	}
 }
 
@@ -458,7 +458,7 @@ func TestAViewerWatchesAPhysicsRun(t *testing.T) {
 	e := newPhys(t, false, "", wt(fakellm.Turn{Hang: true}))
 	w := e.start(e.spec(), nil)
 	id := str(w, "id")
-	waitUntil(t, "the worker's request", func() bool { return len(e.requests(workerMark)) == 1 })
+	waitUntil(t, "the agent's request", func() bool { return len(e.requests(agentMark)) == 1 })
 
 	v := e.h.dialView()
 	var listed bool
@@ -474,7 +474,7 @@ func TestAViewerWatchesAPhysicsRun(t *testing.T) {
 	v.fails("physics.stop", map[string]any{"run": id}, codeReadOnly)
 	v.fails("physics.resume", map[string]any{"run": id}, codeReadOnly)
 	v.fails("physics.run", map[string]any{"spec": e.spec()}, codeReadOnly)
-	ws := str(w, "worker_session")
+	ws := str(w, "agent_session")
 	v.fails("session.attach", map[string]any{"session": ws, "as": "driver"}, codeReadOnly)
 	if att := v.attach(ws, "viewer"); str(att, "role") != "viewer" {
 		t.Fatalf("attach = %v", att)
