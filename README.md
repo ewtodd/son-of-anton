@@ -131,7 +131,7 @@ shows the sessions the chat may see, live: on a single-user instance every
 session, on a shared one only that chat's agents and their subagents. The
 page cannot send, approve or answer anything. It is served on `[webui]
 listen` by the daemon itself and shown as `[webui] url`; in the deployed fleet
-`url` is `https://soa.ethanwtodd.com/<instance>/`.
+`url` is `https://ai.ethanwtodd.com/<instance>/`.
 
 On a single-user instance it works the other way too: fiona can see your
 terminal sessions and continue one from the chat, in place. If a terminal still

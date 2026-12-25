@@ -36,9 +36,9 @@ func TestWebCodeIsOneUseAndExpires(t *testing.T) {
 func TestWebCookiePathFollowsThePublicURL(t *testing.T) {
 	for _, c := range []struct{ url, want string }{
 		{"", "/"},
-		{"https://soa.ethanwtodd.com/", "/"},
-		{"https://soa.ethanwtodd.com/ricky/", "/ricky"},
-		{"https://soa.ethanwtodd.com/ricky", "/ricky"},
+		{"https://ai.ethanwtodd.com/", "/"},
+		{"https://ai.ethanwtodd.com/ricky/", "/ricky"},
+		{"https://ai.ethanwtodd.com/ricky", "/ricky"},
 		{"not a url", "/"},
 	} {
 		cfg := &config.Config{}
