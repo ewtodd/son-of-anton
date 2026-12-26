@@ -113,9 +113,11 @@ func TestWebViewCodeLoginAndHistory(t *testing.T) {
 	r := newChatRig(t, fake, singleUser+webExtra(addr, "http://example.test/"))
 	waitHTTPUp(t, base)
 
-	// The Signal chat gets the URL, a one-use code, and its lifetime.
+	// The Signal chat gets the URL and then the one-use code in its own
+	// message, so mobile clients can copy the code without the link.
 	r.say("/web")
-	msg := r.replyLike(sigGroup, "Read-only web view: http://example.test/ code ", "valid 10 minutes, one use")
+	r.replyLike(sigGroup, "Read-only web view: http://example.test/")
+	msg := r.replyLike(sigGroup, "Web view code ", "valid 10 minutes, one use")
 	code := webCode(t, msg)
 	r.quiet(0) // a command never reaches the model
 
@@ -208,7 +210,8 @@ func TestWebViewStreamsLiveEvents(t *testing.T) {
 	r := newChatRig(t, fake, singleUser+webExtra(addr, base+"/"))
 	waitHTTPUp(t, base)
 	r.say("/web")
-	code := webCode(t, r.replyLike(sigGroup, "Read-only web view: "+base+"/ code "))
+	r.replyLike(sigGroup, "Read-only web view: "+base+"/")
+	code := webCode(t, r.replyLike(sigGroup, "Web view code "))
 	hc := newWebClient(t)
 	if resp, _ := webLogin(t, hc, base, code); resp.StatusCode != http.StatusOK {
 		t.Fatalf("login = %d", resp.StatusCode)
@@ -328,7 +331,8 @@ func TestWebViewIsScopedToTheChatThatMadeTheCode(t *testing.T) {
 	r.reply(sigGroup2, "two done")
 
 	r.sayIn(sigGroup, "/web")
-	code := webCode(t, r.replyLike(sigGroup, "Read-only web view: "+base+"/ code "))
+	r.replyLike(sigGroup, "Read-only web view: "+base+"/")
+	code := webCode(t, r.replyLike(sigGroup, "Web view code "))
 	hc := newWebClient(t)
 	if resp, _ := webLogin(t, hc, base, code); resp.StatusCode != http.StatusOK {
 		t.Fatalf("login = %d", resp.StatusCode)

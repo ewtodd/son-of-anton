@@ -336,11 +336,12 @@ func (h *chatHub) webCommand(cs *chatState) {
 		cs.say("That did not work: could not make a web view code.")
 		return
 	}
-	text := "Read-only web view"
+	link := "Read-only web view"
 	if u := strings.TrimSpace(s.cfg.WebUI.URL); u != "" {
-		text += ": " + strings.TrimRight(u, "/") + "/"
+		link += ": " + strings.TrimRight(u, "/") + "/"
 	}
-	cs.say(text + " code " + splitWebCode(code) + " (valid 10 minutes, one use).")
+	cs.say(link)
+	cs.say("Web view code " + splitWebCode(code) + " (valid 10 minutes, one use).")
 }
 
 // webMarkdown is the TUI's markdown parser and extensions (internal/tui), with
