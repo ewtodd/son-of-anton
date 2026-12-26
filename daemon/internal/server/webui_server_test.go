@@ -72,15 +72,22 @@ func webLogin(t *testing.T, hc *http.Client, base, code string) (*http.Response,
 	return resp, resp.Cookies()
 }
 
-var webCodeRe = regexp.MustCompile(`code ([A-Z2-9]{4}-[A-Z2-9]{4})`)
+var webCodeRe = regexp.MustCompile(`^([A-Z2-9]{4}-[A-Z2-9]{4})$`)
 
 func webCode(t *testing.T, m signalfake.Sent) string {
 	t.Helper()
-	sub := webCodeRe.FindStringSubmatch(m.Text)
+	sub := webCodeRe.FindStringSubmatch(strings.TrimSpace(m.Text))
 	if sub == nil {
-		t.Fatalf("the /web reply = %q", m.Text)
+		t.Fatalf("the /web code message = %q", m.Text)
 	}
 	return sub[1]
+}
+
+func webCodeMessage(t *testing.T, r *chatRig, group string) signalfake.Sent {
+	t.Helper()
+	return r.sig.WaitSend(t, "a standalone web view code", func(m signalfake.Sent) bool {
+		return m.To == "group:"+group && webCodeRe.MatchString(strings.TrimSpace(m.Text))
+	})
 }
 
 func webGetJSON(t *testing.T, hc *http.Client, url string, out any) int {
@@ -113,12 +120,11 @@ func TestWebViewCodeLoginAndHistory(t *testing.T) {
 	r := newChatRig(t, fake, singleUser+webExtra(addr, "http://example.test/"))
 	waitHTTPUp(t, base)
 
-	// The Signal chat gets the URL and then the one-use code in its own
+	// The Signal chat gets the URL and then the bare one-use code in its own
 	// message, so mobile clients can copy the code without the link.
 	r.say("/web")
 	r.replyLike(sigGroup, "Read-only web view: http://example.test/")
-	msg := r.replyLike(sigGroup, "Web view code ", "valid 10 minutes, one use")
-	code := webCode(t, msg)
+	code := webCode(t, webCodeMessage(t, r, sigGroup))
 	r.quiet(0) // a command never reaches the model
 
 	// A browser with no cookie gets nothing.
@@ -211,7 +217,7 @@ func TestWebViewStreamsLiveEvents(t *testing.T) {
 	waitHTTPUp(t, base)
 	r.say("/web")
 	r.replyLike(sigGroup, "Read-only web view: "+base+"/")
-	code := webCode(t, r.replyLike(sigGroup, "Web view code "))
+	code := webCode(t, webCodeMessage(t, r, sigGroup))
 	hc := newWebClient(t)
 	if resp, _ := webLogin(t, hc, base, code); resp.StatusCode != http.StatusOK {
 		t.Fatalf("login = %d", resp.StatusCode)
@@ -332,7 +338,7 @@ func TestWebViewIsScopedToTheChatThatMadeTheCode(t *testing.T) {
 
 	r.sayIn(sigGroup, "/web")
 	r.replyLike(sigGroup, "Read-only web view: "+base+"/")
-	code := webCode(t, r.replyLike(sigGroup, "Web view code "))
+	code := webCode(t, webCodeMessage(t, r, sigGroup))
 	hc := newWebClient(t)
 	if resp, _ := webLogin(t, hc, base, code); resp.StatusCode != http.StatusOK {
 		t.Fatalf("login = %d", resp.StatusCode)

@@ -341,7 +341,9 @@ func (h *chatHub) webCommand(cs *chatState) {
 		link += ": " + strings.TrimRight(u, "/") + "/"
 	}
 	cs.say(link)
-	cs.say("Web view code " + splitWebCode(code) + " (valid 10 minutes, one use).")
+	// A bare code message copies cleanly on iOS Signal, where a link in the
+	// same message takes over long-press.
+	cs.say(splitWebCode(code))
 }
 
 // webMarkdown is the TUI's markdown parser and extensions (internal/tui), with
