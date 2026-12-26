@@ -40,7 +40,7 @@ func TestHandoffGivesARunningSessionToTheChat(t *testing.T) {
 	// The chat is in agents mode with this session selected: its reply is the
 	// conversation, straight to Signal.
 	close(rel)
-	r.reply(sigGroup, "long job done")
+	r.reply(sigGroup, "soa: long job done")
 	st := openStore(t, r.h.home)
 	if s, err := st.Session(context.Background(), desk); err != nil || s.Owner == "" || s.Kind != "interactive" {
 		t.Fatalf("the session = %+v, %v", s, err)

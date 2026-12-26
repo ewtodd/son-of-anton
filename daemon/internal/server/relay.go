@@ -212,6 +212,9 @@ func (k *agentLink) turnEnd(status, content, errMsg string) {
 	case "done":
 		text, styles := signal.Format(content)
 		if selected {
+			// In agents mode the bound agent's reply is the conversation;
+			// mark it as SoA's without touching command or system replies.
+			text, styles = signal.Prefix("soa: ", text, styles)
 			cs.sayStyled(text, styles)
 			return
 		}

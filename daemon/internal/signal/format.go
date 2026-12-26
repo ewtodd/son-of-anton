@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -190,6 +191,30 @@ func Format(markdown string) (string, []string) {
 		strs = append(strs, fmt.Sprintf("%d:%d:%s", utf16Len(result[:s.start]), utf16Len(result[s.start:s.start+s.length]), s.style))
 	}
 	return string(result), strs
+}
+
+// Prefix prepends plain text to a formatted message and shifts the UTF-16
+// style offsets so the same characters stay styled.
+func Prefix(prefix, text string, styles []string) (string, []string) {
+	if prefix == "" {
+		return text, styles
+	}
+	shift := utf16Len([]rune(prefix))
+	out := make([]string, len(styles))
+	for i, s := range styles {
+		parts := strings.SplitN(s, ":", 3)
+		if len(parts) != 3 {
+			out[i] = s
+			continue
+		}
+		start, err := strconv.Atoi(parts[0])
+		if err != nil {
+			out[i] = s
+			continue
+		}
+		out[i] = strconv.Itoa(start+shift) + ":" + parts[1] + ":" + parts[2]
+	}
+	return prefix + text, out
 }
 
 // normalizeBullets turns "- item", "* item" and "+ item" into "• item"

@@ -46,9 +46,9 @@ func TestAgentsModeTalksToTheBoundAgent(t *testing.T) {
 	}
 
 	// A message goes straight to the agent: no chat model reads it, and the
-	// selected agent's reply is the reply.
+	// selected agent's reply is the reply, prefixed to mark it as SoA's.
 	r.say("fix the build")
-	r.reply(sigGroup, "fixed the build")
+	r.reply(sigGroup, "soa: fixed the build")
 	if fake.Count() != 1 || requestWith(t, fake, asFiona) >= 0 {
 		t.Fatalf("requests = %d; a message in agents mode never reaches fiona", fake.Count())
 	}
@@ -57,9 +57,13 @@ func TestAgentsModeTalksToTheBoundAgent(t *testing.T) {
 		t.Fatalf("the agent got %q", lastUser(t, fake, 0))
 	}
 
-	// /status and /agents list describe the agent, not fiona's session.
+	// /status and /agents list describe the agent, not fiona's session, and
+	// command replies carry no SoA prefix.
 	r.say("/status")
-	r.replyLike(sigGroup, "Session: "+agent, "[agent]", "Cwd: "+dir, "State: idle", "Model: test-model")
+	status := r.replyLike(sigGroup, "Session: "+agent, "[agent]", "Cwd: "+dir, "State: idle", "Model: test-model")
+	if strings.HasPrefix(status.Text, "soa: ") {
+		t.Fatalf("command reply got the agent prefix: %q", status.Text)
+	}
 	r.say("/agents list")
 	r.replyLike(sigGroup, "Agents:", "1. ", agent, "["+dir+"]", "idle", "model test-model", "<- selected")
 
@@ -67,7 +71,7 @@ func TestAgentsModeTalksToTheBoundAgent(t *testing.T) {
 	r.say("/model other-model")
 	r.reply(sigGroup, "Model: other-model, from the next turn.")
 	r.say("again")
-	r.reply(sigGroup, "done again")
+	r.reply(sigGroup, "soa: done again")
 	ws = agentRequests(t, fake)
 	if len(ws) != 2 || str(fake.Request(ws[1]), "model") != "other-model" {
 		t.Fatalf("the agent's second turn = %d model %q", len(ws), str(fake.Request(ws[len(ws)-1]), "model"))
@@ -106,7 +110,7 @@ func TestAgentsModeSurvivesARestart(t *testing.T) {
 	r.say("/agents new " + dir)
 	agent := startedAgent(t, r.replyLike(sigGroup, "Agent started in "+dir))
 	r.say("hello agent")
-	r.reply(sigGroup, "first answer")
+	r.reply(sigGroup, "soa: first answer")
 
 	if err := r.h.stop(); err != nil {
 		t.Fatal(err)
@@ -115,7 +119,7 @@ func TestAgentsModeSurvivesARestart(t *testing.T) {
 	r.h.start()
 	waitUntil(t, "the daemon back on the event stream", func() bool { return r.sig.Connects() > before })
 	r.say("still there?")
-	r.reply(sigGroup, "after restart")
+	r.reply(sigGroup, "soa: after restart")
 	ws := agentRequests(t, fake)
 	if len(ws) != 2 || lastUser(t, fake, ws[1]) != "still there?" {
 		t.Fatalf("after a restart the message went to %v", ws)
@@ -140,7 +144,7 @@ func TestSignalManagesSeveralAgents(t *testing.T) {
 
 	// The newest agent is selected; the list holds both, numbered.
 	r.say("job two")
-	r.reply(sigGroup, "two done")
+	r.reply(sigGroup, "soa: two done")
 	r.say("/agents list")
 	list := r.replyLike(sigGroup, "Agents:", one, two, "<- selected", "/agents use <number>")
 	re := regexp.MustCompile(`(?m)^(\d+)\. .*\(([^()]+)\) \[`)
@@ -159,7 +163,7 @@ func TestSignalManagesSeveralAgents(t *testing.T) {
 	r.say("/agents use 1")
 	r.replyLike(sigGroup, "Agent: ", byIndex["1"], "Messages go to it")
 	r.say("one again")
-	r.reply(sigGroup, "one again done")
+	r.reply(sigGroup, "soa: one again done")
 
 	// /agents use <id> reaches any of them.
 	r.say("/agents use " + one)
@@ -217,7 +221,7 @@ func TestChatInAgentsModeIsAOneOffToFiona(t *testing.T) {
 
 	// Still agents mode: no mention needed, and plain text goes to the agent.
 	r.say("plain agent message")
-	r.reply(sigGroup, "agent reply")
+	r.reply(sigGroup, "soa: agent reply")
 	if got := noModelNote(lastUser(t, fake, 1)); got != "plain agent message" {
 		t.Fatalf("the agent got %q", got)
 	}
@@ -231,7 +235,7 @@ func TestChatInAgentsModeIsAOneOffToFiona(t *testing.T) {
 	r.say("@" + sigAccount + " /chat again")
 	r.reply(sigGroup, "fiona again")
 	r.say("second agent message")
-	r.reply(sigGroup, "second agent reply")
+	r.reply(sigGroup, "soa: second agent reply")
 	if got := noModelNote(lastUser(t, fake, 3)); got != "second agent message" {
 		t.Fatalf("after the one-offs the agent got %q", got)
 	}
@@ -255,7 +259,7 @@ func TestUntaggedChatIsRecordedInFionasHistory(t *testing.T) {
 	r.quiet(0)
 	// A plain untagged message is still the agent's.
 	r.say("go fix the tests")
-	r.reply(sigGroup, "agent fixed it")
+	r.reply(sigGroup, "soa: agent fixed it")
 	// A tagged /chat addresses fiona and carries the recorded line in her turn.
 	r.say("@" + sigAccount + " /chat what do you think?")
 	r.reply(sigGroup, "fiona sees the plan")

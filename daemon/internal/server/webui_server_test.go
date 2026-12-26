@@ -330,11 +330,11 @@ func TestWebViewIsScopedToTheChatThatMadeTheCode(t *testing.T) {
 	r.sayIn(sigGroup, "/agents new "+t.TempDir())
 	one := startedAgent(t, r.replyLike(sigGroup, "Agent started in "))
 	r.sayIn(sigGroup, "one job")
-	r.reply(sigGroup, "one done")
+	r.reply(sigGroup, "soa: one done")
 	r.sayIn(sigGroup2, "/agents new "+t.TempDir())
 	two := startedAgent(t, r.replyLike(sigGroup2, "Agent started in "))
 	r.sayIn(sigGroup2, "two job")
-	r.reply(sigGroup2, "two done")
+	r.reply(sigGroup2, "soa: two done")
 
 	r.sayIn(sigGroup, "/web")
 	r.replyLike(sigGroup, "Read-only web view: "+base+"/")
