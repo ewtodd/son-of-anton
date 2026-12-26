@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Son of Anton · view</title>
 <style>
   :root {
@@ -38,7 +38,8 @@
   .card h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .01em; }
   .card p { margin: 0 0 18px; }
   .card code { background: var(--panel-2); padding: 1px 6px; border-radius: 5px; }
-  .card input { width: 100%; padding: 11px 12px; margin: 0 0 12px; background: var(--bg); border: 1px solid var(--edge); border-radius: 9px; text-transform: uppercase; letter-spacing: .12em; font-family: var(--mono); outline: none; }
+  /* 16px keeps iOS Safari from zooming the visual viewport when this is focused. */
+  .card input { width: 100%; padding: 11px 12px; margin: 0 0 12px; background: var(--bg); border: 1px solid var(--edge); border-radius: 9px; font-size: 16px; text-transform: uppercase; letter-spacing: .12em; font-family: var(--mono); outline: none; }
   .card input:focus { border-color: var(--accent); }
   .card button { width: 100%; padding: 10px 12px; background: var(--accent); color: #16161d; border: 0; border-radius: 9px; font-weight: 650; cursor: pointer; }
   .card button:hover { filter: brightness(1.08); }
@@ -139,6 +140,7 @@
     header .badge { font-size: 11px; padding: 2px 6px; }
     #instance { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .session-head { padding: 10px; overflow: hidden; }
+    #meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     #feed { padding: 12px 12px calc(18px + env(safe-area-inset-bottom)); }
   }
   @media (max-width: 420px) {
@@ -215,6 +217,12 @@
     return res.json();
   }
 
+  const isMobile = () => window.matchMedia('(max-width: 760px)').matches;
+  function syncMobileView() {
+    $('app').classList.toggle('mobile-view', isMobile() && !!state.current);
+  }
+  window.addEventListener('resize', syncMobileView);
+
   function showLogin() {
     if (state.current) {
       if (state.current.es) state.current.es.close();
@@ -223,14 +231,9 @@
     clearInterval(state.poll);
     $('app').classList.add('hidden');
     $('login').classList.remove('hidden');
-    setTimeout(() => $('code').focus(), 0);
+    // Autofocus on a phone makes iOS Safari zoom the visual viewport before login.
+    if (!isMobile()) setTimeout(() => $('code').focus(), 0);
   }
-
-  const isMobile = () => window.matchMedia('(max-width: 760px)').matches;
-  function syncMobileView() {
-    $('app').classList.toggle('mobile-view', isMobile() && !!state.current);
-  }
-  window.addEventListener('resize', syncMobileView);
 
   function showApp() {
     $('login').classList.add('hidden');
