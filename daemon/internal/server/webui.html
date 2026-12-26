@@ -24,7 +24,7 @@
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; height: 100dvh; }
+  html, body { height: 100%; height: 100dvh; width: 100%; max-width: 100%; overflow-x: hidden; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
   button, input { font: inherit; color: inherit; }
   code { font-family: var(--mono); }
@@ -45,7 +45,7 @@
   .error { color: var(--red); margin: 12px 0 0 !important; min-height: 1.2em; font-size: 14px; }
 
   /* shell */
-  header { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--edge); }
+  header { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--edge); min-width: 0; }
   .brand { font-weight: 650; letter-spacing: .01em; }
   .badge { font-size: 12px; color: var(--green); border: 1px solid rgba(152,187,108,.35); background: rgba(152,187,108,.08); padding: 2px 8px; border-radius: 999px; }
   .spacer { flex: 1; }
@@ -53,8 +53,8 @@
   button.ghost:hover { color: var(--text); border-color: var(--faint); }
   button.small { font-size: 12px; padding: 3px 8px; }
 
-  #app { height: 100%; display: flex; flex-direction: column; }
-  main { display: grid; grid-template-columns: 320px 1fr; flex: 1; min-height: 0; }
+  #app { height: 100%; width: 100%; max-width: 100%; overflow-x: hidden; display: flex; flex-direction: column; }
+  main { display: grid; grid-template-columns: 320px 1fr; flex: 1; min-height: 0; min-width: 0; }
   #sidebar { background: var(--panel); border-right: 1px solid var(--edge); overflow-y: auto; }
   .aside-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px 8px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .09em; }
   .session-item { display: block; width: 100%; text-align: left; padding: 10px 14px; background: transparent; border: 0; border-top: 1px solid rgba(54,54,70,.55); cursor: pointer; }
@@ -66,10 +66,11 @@
   .state { font-size: 11px; color: var(--faint); border: 1px solid var(--edge); padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
   .state.running { color: var(--green); border-color: rgba(152,187,108,.4); }
 
-  #view { overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  #view { overflow: hidden; display: flex; flex-direction: column; min-width: 0; width: 100%; }
   .empty { margin: auto; color: var(--muted); padding: 24px; text-align: center; }
-  #session { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  .session-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--edge); background: var(--bg); }
+  #session { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
+  .session-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--edge); background: var(--bg); min-width: 0; }
+  #meta { overflow-wrap: anywhere; }
   .session-head h2 { margin: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .session-head .meta { font-size: 12px; color: var(--muted); font-family: var(--mono); }
   .session-head .grow { flex: 1; min-width: 0; }
@@ -77,11 +78,11 @@
   .notice { padding: 7px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid rgba(54,54,70,.5); background: rgba(42,42,55,.4); font-family: var(--mono); }
   .notice.pending { color: var(--yellow); }
   .notice.warn { color: var(--red); }
-  #feed { flex: 1; overflow-y: auto; min-height: 0; padding: 18px 20px 24px; touch-action: pan-y; }
+  #feed { flex: 1; overflow-y: auto; min-height: 0; min-width: 0; width: 100%; padding: 18px 20px 24px; touch-action: pan-y; }
   #sidebar, #feed, #notices, details pre, .md pre, .md table { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 
   /* the feed: close to the TUI's plain feed, with a monospace body */
-  .msg { max-width: 900px; margin: 0 auto 18px; font-family: var(--mono); font-size: 14px; line-height: 1.5; }
+  .msg { max-width: min(900px, 100%); margin: 0 auto 18px; font-family: var(--mono); font-size: 14px; line-height: 1.5; }
   .msg-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; font-family: var(--sans); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
   .msg-role { color: var(--muted); }
   .tool-name { font-family: var(--mono); text-transform: none; letter-spacing: 0; }
@@ -103,7 +104,7 @@
   .md ul, .md ol { margin: .45em 0; padding-left: 1.6em; }
   .md li { margin: .16em 0; }
   .md code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-size: .95em; }
-  .md pre { margin: .65em 0; padding: 8px 12px; background: rgba(31,31,40,.8); border-left: 3px solid var(--faint); border-radius: 0 7px 7px 0; overflow-x: auto; }
+  .md pre { margin: .65em 0; padding: 8px 12px; background: rgba(31,31,40,.8); border-left: 3px solid var(--faint); border-radius: 0 7px 7px 0; overflow-x: auto; max-width: 100%; }
   .md pre code { background: none; padding: 0; font-size: inherit; }
   .md blockquote { margin: .55em 0; padding: 2px 12px; border-left: 3px solid var(--thinking); color: var(--muted); }
   .md table { border-collapse: collapse; margin: .65em 0; display: block; overflow-x: auto; width: max-content; max-width: 100%; }
@@ -133,12 +134,15 @@
     #view { display: none; }
     #app.mobile-view #sidebar { display: none; }
     #app.mobile-view #view { display: flex; }
-    header { padding: 0 10px; gap: 8px; }
+    header { padding: 0 10px; gap: 8px; overflow: hidden; }
     header .brand, header .badge, header button { white-space: nowrap; }
     header .badge { font-size: 11px; padding: 2px 6px; }
-    #instance { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .session-head { padding: 10px; }
+    #instance { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .session-head { padding: 10px; overflow: hidden; }
     #feed { padding: 12px 12px calc(18px + env(safe-area-inset-bottom)); }
+  }
+  @media (max-width: 420px) {
+    header .badge { display: none; }
   }
 </style>
 </head>
